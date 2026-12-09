@@ -56,7 +56,22 @@ uv run ruff check . && uv run pytest
 
 ## Results
 
-_Coming in Phase 4: test-set QWK, referable-DR sensitivity, and a heatmap gallery._
+Held-out test split (550 images, read once; thresholds from val, not re-tuned):
+
+| Metric | Test | 95% CI |
+|---|---:|---:|
+| Quadratic weighted kappa (QWK) | **0.872** | 0.842-0.895 |
+| Referable DR (grade >= 2) sensitivity | **91.0%** | 87.1-94.6% |
+| Referable DR (grade >= 2) specificity | 92.0% | 89.1-95.0% |
+| Accuracy (5-class) | 70.2% | 66.4-74.0% |
+
+![Confusion matrix on the test split](docs/assets/confusion_matrix.png)
+
+96.5% of predictions are within one grade. The main weakness is the top grade: only 34% of proliferative DR images are graded 4 (most are called severe), though all but 2 are still flagged as referable.
+
+**Heatmap gallery:** Grad-CAM on correct and wrong test cases is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/notebook97f32d76cd). It is not in this repo because the competition rules forbid republishing the photos.
+
+Full write-up with per-class recall, error analysis and limitations: [docs/results.md](docs/results.md).
 
 ## License
 
