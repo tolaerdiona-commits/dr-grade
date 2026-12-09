@@ -1,0 +1,44 @@
+# Data, weights, credentials: never commit
+data/*
+!data/splits.csv
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+kaggle.json
+.env
+.env.*
+!.env.example
+
+# Images (tests use synthetic images generated at runtime)
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+!docs/assets/**
+
+# Runs / logs
+runs/
+logs/
+wandb/
+outputs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.ipynb_checkpoints/
+
+# Editors / tooling
+.vscode/
+.idea/
+.DS_Store
+.claude/handoff.md
+.claude/settings.local.json
