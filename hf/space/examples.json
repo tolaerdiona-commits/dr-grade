@@ -1,0 +1,26 @@
+[
+  {
+    "file": "normal_left_eye.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/48/Fundus_photograph_of_normal_left_eye.jpg",
+    "title": "Normal left eye",
+    "author": "Mikael Häggström",
+    "license": "CC0 1.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fundus_photograph_of_normal_left_eye.jpg"
+  },
+  {
+    "file": "diabetic_retinopathy.png",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/0/07/Fundus_-_diabetic_retinopathy.png",
+    "title": "Diabetic retinopathy",
+    "author": "Hao S. et al. (2022), PLoS One 17(10): e0275983",
+    "license": "CC BY 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fundus_-_diabetic_retinopathy.png"
+  },
+  {
+    "file": "proliferative_retinopathy.jpg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/9/9f/Fundus_Proliferative_retinopathy_EDA01.JPG",
+    "title": "Proliferative retinopathy",
+    "author": "National Eye Institute, National Institutes of Health",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Fundus_Proliferative_retinopathy_EDA01.JPG"
+  }
+]

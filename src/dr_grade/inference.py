@@ -1,12 +1,16 @@
-"""Single-image inference for the demo: grade, score and Grad-CAM overlay.
+"""Single-image inference: grade, score and Grad-CAM overlay.
 
-Two weight formats:
-- the Phase 3 training checkpoint (`best.pt`: state dict + config + thresholds), and
+Weight formats:
+- the Phase 3 training checkpoint (`best.pt`: state dict + config + thresholds);
 - the Hugging Face export (`model.safetensors` + `config.json`), written by
-  `export_pretrained` and loaded by `Predictor.from_pretrained`.
+  `export_pretrained` and loaded by `Predictor.from_pretrained`. safetensors holds
+  tensors only (no pickle), so loading the published weights cannot run code;
+- `model.onnx` for the browser demo (onnxruntime-web), written by `export_onnx`.
 
-safetensors holds tensors only (no pickle), so loading the published weights cannot
-run code.
+ONNX graph: raw RGB in [0, 255] -> (score, CAM). With global average pooling and a
+linear head, the Grad-CAM channel weights are the head weights divided by H*W, so
+Grad-CAM equals the forward-only CAM relu(sum_c w_c * A_c) after peak scaling. The
+browser therefore gets the same map without a backward pass; a test checks this.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import timm
 import torch
+import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
 from torch import nn
 
@@ -29,6 +34,7 @@ from dr_grade.preprocess import preprocess
 
 WEIGHTS_FILE = "model.safetensors"
 CONFIG_FILE = "config.json"
+ONNX_FILE = "model.onnx"
 MIN_SIDE = 32  # smaller uploads carry no usable retinal detail
 
 
@@ -100,6 +106,23 @@ class Predictor:
         (directory / CONFIG_FILE).write_text(json.dumps(config, indent=2) + "\n")
         return directory
 
+    def export_onnx(self, path: str | Path) -> Path:
+        """Write the browser model: input `image` (1, 3, S, S) float RGB in [0, 255];
+        outputs `score` (1,) and `cam` (1, S, S) in [0, 1]."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        size = self.image_size
+        wrapper = _CamModel(self.model, self.config["mean"], self.config["std"]).eval()
+        torch.onnx.export(
+            wrapper,
+            (torch.zeros(1, 3, size, size),),
+            path,
+            input_names=["image"],
+            output_names=["score", "cam"],
+            external_data=False,  # one self-contained file (~16 MB) for the browser
+        )
+        return path
+
     def predict(self, img: np.ndarray) -> Prediction:
         """Grade one RGB photo (any size; grayscale and RGBA are converted)."""
         img = _to_rgb_uint8(img)
@@ -118,6 +141,30 @@ class Predictor:
             cam=cam,
             overlay=overlay_cam(image, cam),
         )
+
+
+class _CamModel(nn.Module):
+    """Normalisation + model + forward-only CAM, for the ONNX export."""
+
+    def __init__(self, model: nn.Module, mean, std) -> None:
+        super().__init__()
+        if not isinstance(getattr(model, "classifier", None), nn.Linear):
+            raise ValueError("CAM export needs a model with a linear `classifier` head")
+        if getattr(model.global_pool, "pool_type", "avg") != "avg":
+            raise ValueError("CAM export needs global average pooling")
+        self.model = model
+        self.register_buffer("mean", torch.tensor(mean).view(1, 3, 1, 1) * 255)
+        self.register_buffer("std", torch.tensor(std).view(1, 3, 1, 1) * 255)
+
+    def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        x = (image - self.mean) / self.std
+        feats = self.model.forward_features(x)  # (1, C, h, w), after bn2 + activation
+        score = self.model.forward_head(feats)[:, 0]
+        weight = self.model.classifier.weight[0]
+        cam = torch.relu(torch.einsum("c,bchw->bhw", weight, feats))[:, None]
+        cam = F.interpolate(cam, size=image.shape[-2:], mode="bilinear", align_corners=False)
+        peak = cam.amax(dim=(2, 3), keepdim=True)
+        return score, (cam / peak.clamp_min(1e-12))[:, 0]  # all zeros if no positive region
 
 
 def _to_rgb_uint8(img: np.ndarray) -> np.ndarray:

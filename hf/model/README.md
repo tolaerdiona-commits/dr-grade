@@ -36,7 +36,7 @@ model-index:
 Predicts the diabetic retinopathy (DR) grade of a colour fundus photo on the 0-4 scale (0 No DR, 1 Mild, 2 Moderate, 3 Severe, 4 Proliferative DR). The model outputs one continuous score; fixed thresholds round it to a grade.
 
 - **Code (MIT):** https://github.com/tolaerdiona-commits/dr-grade
-- **Demo (CPU):** https://huggingface.co/spaces/erdionatola/dr-grade
+- **Demo (runs in the browser):** https://huggingface.co/spaces/erdionatola/dr-grade
 - **Weights license:** CC BY-NC 4.0, non-commercial use only (see [License](#license))
 
 ## Results
@@ -64,7 +64,8 @@ Recall by grade 0-4: 95.2 / 35.7 / 52.7 / 48.3 / 34.1%. Only 34% of grade-4 (pro
 ## Files
 
 - `model.safetensors`: weights (state dict; safetensors cannot run code when loaded)
-- `config.json`: architecture, input size, normalisation, thresholds, grade names, checkpoint metadata
+- `config.json`: architecture, input size, normalisation, thresholds, grade names, checkpoint metadata, headline test metrics
+- `model.onnx`: the same weights for the browser demo (onnxruntime-web). Input `image` (1, 3, 512, 512): the preprocessed RGB photo as float in [0, 255], with normalisation built in. Outputs `score` (1,) and `cam` (1, 512, 512) in [0, 1]. With global average pooling and a linear head, Grad-CAM equals the forward-only CAM, so the graph computes the heatmap without a backward pass (matches the PyTorch Grad-CAM to 1e-5).
 
 ## Usage
 

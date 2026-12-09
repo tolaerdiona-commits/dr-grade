@@ -3,10 +3,8 @@ title: DR Grade
 emoji: 👁️
 colorFrom: blue
 colorTo: indigo
-sdk: gradio
-sdk_version: GRADIO_VERSION
-python_version: "3.11"
-app_file: app.py
+sdk: static
+app_file: index.html
 pinned: false
 license: mit
 models:
@@ -18,7 +16,7 @@ short_description: Diabetic retinopathy grade + Grad-CAM. Not for clinical use.
 
 > **Not for clinical use.** Portfolio project. It is not a medical device and must not be used to diagnose, screen or treat anyone.
 
-Upload a colour fundus photo to get a diabetic retinopathy grade (0-4), the model's continuous score and a Grad-CAM overlay. EfficientNet-B0 trained on APTOS 2019 (non-commercial use only). Held-out test QWK 0.872.
+Choose a colour fundus photo to get a diabetic retinopathy grade (0-4), the model's continuous score and a Grad-CAM overlay. The model (EfficientNet-B0, trained on APTOS 2019, non-commercial use only) runs **in your browser** with onnxruntime-web, so the photo is never uploaded. Held-out test QWK 0.872.
 
 - Code (MIT): https://github.com/tolaerdiona-commits/dr-grade
 - Model card and weights (CC BY-NC 4.0): https://huggingface.co/erdionatola/dr-grade-efficientnet-b0

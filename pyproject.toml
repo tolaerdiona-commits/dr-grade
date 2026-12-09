@@ -25,10 +25,11 @@ data = [
     "kaggle>=1.8.0",
     "six>=1.17.0",
 ]
-demo = [
-    "gradio>=6.33.0",
-]
 dev = [
+    "onnx>=1.23.2",
+    "onnxruntime>=1.32.0",
+    "onnxscript>=0.7.2",
+    "playwright>=1.65.3",
     "pre-commit>=4.7",
     "pytest>=9.2",
     "ruff>=0.17",
@@ -59,7 +60,3 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
 torchvision = { index = "pytorch-cpu" }
-
-[tool.uv]
-# The Gradio demo is installed by default so the app smoke test runs in CI.
-default-groups = ["dev", "demo"]

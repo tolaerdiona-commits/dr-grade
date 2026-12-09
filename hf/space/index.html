@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DR Grade: diabetic retinopathy grading demo</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"
+          integrity="sha384-tNxIwEqSlcdvKtUte98AsccPbDKM958LBXB/+3BLS42TTihXHKTWgdqPqXI/lot8"
+          crossorigin="anonymous"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>DR Grade</h1>
+      <p class="lede">Diabetic retinopathy grade (0-4) and Grad-CAM heatmap for a colour fundus photo.</p>
+    </header>
+
+    <p class="banner" role="alert"><strong>Not for clinical use.</strong>
+      This is a portfolio project, not a medical device. Do not use it to diagnose, screen or treat anyone.</p>
+
+    <section class="input">
+      <label class="upload">
+        <input id="file" type="file" accept="image/*" disabled>
+        <span>Choose a retina photo</span>
+      </label>
+      <p class="hint">The model runs in your browser. Your photo is not uploaded anywhere.</p>
+      <div id="examples" class="examples" aria-label="Example photos"></div>
+      <p id="status" class="status" aria-live="polite">Loading model…</p>
+    </section>
+
+    <section id="result" class="result" data-state="empty" hidden>
+      <div class="grade-row">
+        <div>
+          <div class="label">Predicted grade</div>
+          <div id="grade" class="grade"></div>
+        </div>
+        <div>
+          <div class="label">Score (before rounding)</div>
+          <div id="score" class="score"></div>
+        </div>
+      </div>
+      <div class="scale" aria-hidden="true">
+        <div id="ticks"></div>
+        <div id="marker" class="marker"></div>
+        <div class="scale-labels"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
+      </div>
+      <div class="images">
+        <figure><canvas id="input"></canvas><figcaption>Model input (cropped, padded, resized)</figcaption></figure>
+        <figure><canvas id="overlay"></canvas><figcaption>Grad-CAM: blue regions pushed the score up</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="about">
+      <h2>About</h2>
+      <p id="about">EfficientNet-B0 with a regression head, trained on APTOS 2019.</p>
+      <p>Trained on one population and camera setup (rural screening clinics in India).
+        Photos from other cameras, phone pictures or non-fundus images give meaningless grades:
+        the model always returns a grade. For grade 0 the heatmap can be empty, because nothing pushes the score up.</p>
+      <p>Grades: 0 No DR · 1 Mild · 2 Moderate · 3 Severe · 4 Proliferative DR.</p>
+      <div id="credits"></div>
+      <p class="links">
+        <a href="https://github.com/tolaerdiona-commits/dr-grade">Code (MIT)</a> ·
+        <a href="https://huggingface.co/erdionatola/dr-grade-efficientnet-b0">Model card and weights (CC BY-NC 4.0)</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>
