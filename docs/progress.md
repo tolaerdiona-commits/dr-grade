@@ -47,18 +47,26 @@
   - Ben Graham off for the baseline: natural colours match the ImageNet-pretrained weights; it stays a config switch.
   - Checkpoints and logs go to `/kaggle/working/baseline` (Kaggle output); the image cache goes to `/tmp` so it doesn't bloat the output.
 
-## Phase 4: Evaluation + Grad-CAM (M4, M5) - in progress
-- Built: `dr_grade.evaluate` (metrics, percentile-bootstrap CIs, case selection, `evaluate_test` pipeline), `dr_grade.gradcam` (Grad-CAM for the regression head), `dr_grade.plots` (confusion matrix, Grad-CAM gallery), `scripts/evaluate.py`, `scripts/plot_results.py`, `notebooks/evaluate_kaggle.ipynb`, docs/results.md (setup + limitations; numbers pending). 47 tests pass locally (synthetic images only).
-- Waiting on: the Kaggle run (test split read once), then the real numbers go into docs/results.md and README.
+## Phase 4: Evaluation + Grad-CAM (M4, M5) - done 2026-12-09
+- Built: `dr_grade.evaluate` (metrics, percentile-bootstrap CIs, case selection, `evaluate_test` pipeline), `dr_grade.gradcam` (Grad-CAM for the regression head), `dr_grade.plots` (confusion matrix, Grad-CAM gallery), `scripts/evaluate.py`, `scripts/plot_results.py`, `notebooks/evaluate_kaggle.ipynb`, docs/results.md, `docs/metrics_test.json`, `docs/assets/confusion_matrix.png`. 47 tests pass (synthetic images only); CI green on PR #5.
+- Done when: Kaggle run of commit dabe061 (merge of PR #5), CPU, 546 s, test split read once. docs/results.md has the numbers and the confusion matrix; README shows QWK, referable-DR sensitivity and links to the Kaggle notebook for the heatmap gallery.
+- Results (test, 550 images, 95% bootstrap CI):
+  - QWK **0.872** (0.842-0.895); accuracy 70.2% (66.4-74.0%); 96.5% within one grade.
+  - Referable DR (>= 2): sensitivity **91.0%** (87.1-94.6%), specificity **92.0%** (89.1-95.0%); TP 203 / FN 20 / FP 26 / TN 301.
+  - Recall by grade 0-4: 95.2 / 35.7 / 52.7 / 48.3 / 34.1%.
+  - Val check passed: val QWK 0.8764 vs 0.8780 in the checkpoint (fp32 CPU vs fp16 GPU).
+  - Tuned thresholds gave no gain on test: 0.8716 vs 0.8723 with defaults. The +0.012 on val was noise.
+  - Main failure: grade 4 under-called (22 predicted vs 44 true; 61% called severe or moderate) and severe over-predicted (88 vs 29). Typical pull towards the middle of an MSE regression head. All 5 worst Grad-CAM cases are under-called grade 4.
+  - Grad-CAM maps are faint and diffuse (16x16 last-block resolution).
 - Decisions:
   - Val check before test: the pipeline re-scores val and must reproduce the checkpoint's val QWK (within 0.01), or it stops before the test split is read. A broken eval pipeline must not use up the one test run.
-  - Saved thresholds only; QWK at the default thresholds is reported as a secondary number, to show whether the val-tuned thresholds transfer. Nothing is tuned on test.
-  - `metrics.json` holds aggregates only, so it can be committed; per-image labels and predictions stay in `predictions.csv` / `gallery.csv` on Kaggle (rule 7.B).
+  - Saved thresholds only; QWK at the default thresholds reported as a secondary number. Nothing tuned on test, and the tuned thresholds stay the headline even though the defaults scored 0.0007 higher: they were the choice fixed before test was read.
+  - `metrics.json` holds aggregates only, so it is committed (`docs/metrics_test.json`); per-image labels and predictions stay in `predictions.csv` / `gallery.csv` on Kaggle.
+  - APTOS rule 7: 7.A allows non-commercial and academic use (incl. on Kaggle.com), 7.B forbids publishing the data outside the competition. A Grad-CAM overlay shows the photo, so no real heatmaps in the repo; the README links to the public Kaggle notebook instead (user decision; plan's Done-when updated). Plots built from counts are committed.
   - Evaluation in fp32, no AMP: it runs once, so exact numbers matter more than speed.
-  - Percentile bootstrap over test images (2,000 resamples, seed 42), for every metric including per-class recall: with 29 grade-3 images the CI shows how little one recall number says.
+  - Percentile bootstrap over test images (2,000 resamples, seed 42) for every metric, including per-class recall: with 29 grade-3 images the CI shows how little one recall number says.
   - Own 30-line Grad-CAM (forward hook + tensor gradient hook) instead of the `grad-cam` package: one target (the regression score), one layer (`bn2`), easy to unit-test.
-  - Grad-CAM cases: one *random* correct image per grade (not the most confident: no cherry-picking) and the 5 largest |score - grade| errors.
-  - APTOS rule 7: 7.A allows non-commercial and academic use, 7.B forbids publishing the data outside the competition. A Grad-CAM overlay shows the photo itself, so the gallery is not committed and the README gets no real heatmaps. Plots built from counts (confusion matrix) are fine.
+  - Grad-CAM cases: one *random* correct image per grade (no cherry-picking) and the 5 largest |score - grade| errors.
   - Confusion matrix shaded by row share (recall), not count, so the small grades are as readable as grade 0; one-hue blue ramp. Grad-CAM drawn as a blue tint, which stands out on the orange fundus.
 
 ## Ideas
@@ -69,4 +77,6 @@
 - Gradient clipping or a lower peak LR (e.g. 3e-4) to avoid the one-epoch val collapse seen at epoch 6.
 - An EMA of the weights to smooth the epoch-to-epoch swings in val QWK.
 - Referable-DR ROC AUC from the continuous score, and an operating point chosen for a target sensitivity (e.g. 90%) on val.
+- Fix grade-4 under-calling: ordinal loss (e.g. CORN/CORAL) or a linear stretch of the scores fitted on val.
+- Sharper Grad-CAM: a higher-resolution layer (e.g. the stride-16 block) or Grad-CAM++; the `bn2` maps were diffuse.
 - Patient-level grouping if a dataset with patient ids is ever used (avoids left/right-eye leakage).

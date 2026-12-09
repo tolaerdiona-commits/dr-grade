@@ -19,7 +19,7 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 - Done when: a checkpoint exists (not in git) and val QWK is logged in CSV
 ### Phase 4: Evaluation + Grad-CAM (M4, M5)
 - Tasks: test split only: QWK, accuracy, confusion matrix, per-class recall, referable DR (grade >= 2) sensitivity/specificity; Grad-CAM on correct and wrong cases; limitations section
-- Done when: docs/results.md has the numbers and plots, README shows QWK, referable-DR sensitivity and a heatmap gallery
+- Done when: docs/results.md has the numbers and plots, README shows QWK, referable-DR sensitivity and links to a public Kaggle notebook with the heatmap gallery (no real heatmaps in the repo: APTOS rule 7.B forbids republishing the photos)
 ### Phase 5: Demo (M6)
 - Tasks: Gradio app (upload, grade, heatmap, disclaimer), deploy to HF Spaces on CPU, model weights hosted on HF Hub
 - Done when: the public demo link works and is in the README
