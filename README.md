@@ -16,7 +16,12 @@ _Coming in Phase 5: public Gradio demo on Hugging Face Spaces._
 
 ## Data
 
-APTOS 2019 Blindness Detection (Kaggle). Images are not stored in this repo; see `docs/data.md` (Phase 2) for source, license, class counts and the split.
+[APTOS 2019 Blindness Detection](https://www.kaggle.com/competitions/aptos2019-blindness-detection) (Kaggle): 3,662 labelled fundus photos, heavily imbalanced (49% grade 0). The competition rules allow non-commercial and academic use only and forbid redistribution, so no images or labels are stored here; `data/splits.csv` holds only image ids and the seeded 70/15/15 split. See [docs/data.md](docs/data.md) for source, terms, class counts, the split and preprocessing.
+
+```bash
+uv sync --group data
+uv run python scripts/download_data.py   # needs KAGGLE_API_TOKEN in .env and the rules accepted
+```
 
 ## Tech stack
 

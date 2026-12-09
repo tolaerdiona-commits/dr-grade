@@ -6,9 +6,18 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "tolaerdiona-commits" }]
 requires-python = ">=3.11,<3.12"
-dependencies = []
+dependencies = [
+    "numpy>=2.4.6",
+    "opencv-python-headless>=5.1.0.95",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.9.1",
+]
 
 [dependency-groups]
+data = [
+    "kaggle>=1.8.0",
+    "six>=1.17.0",
+]
 dev = [
     "pre-commit>=4.7",
     "pytest>=9.2",
