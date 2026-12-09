@@ -1,0 +1,31 @@
+[project]
+name = "dr-grade"
+version = "0.1.0"
+description = "Diabetic retinopathy grading (0-4) from retina photos with Grad-CAM explanations. Portfolio project, not for clinical use."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "tolaerdiona-commits" }]
+requires-python = ">=3.11,<3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7",
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "NPY"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
