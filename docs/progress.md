@@ -69,7 +69,31 @@
   - Grad-CAM cases: one *random* correct image per grade (no cherry-picking) and the 5 largest |score - grade| errors.
   - Confusion matrix shaded by row share (recall), not count, so the small grades are as readable as grade 0; one-hue blue ramp. Grad-CAM drawn as a blue tint, which stands out on the orange fundus.
 
+## Phase 5: Demo (M6) - done 2026-12-10
+- Built: `dr_grade.inference` (`Predictor`: loads `best.pt` or the safetensors export; grade, score, Grad-CAM overlay; `export_onnx`), `dr_grade.hub` + `scripts/publish_hf.py` (stage, then optionally upload the model repo and the Space), `hf/model/README.md` (model card), `hf/space/` (static page: index.html, app.js, preprocess.js, style.css, examples.json), `tests/test_demo.py` (export, ONNX parity, JS parity, browser smoke test). CI installs headless Chromium.
+- Done when: Space live at https://huggingface.co/spaces/erdionatola/dr-grade (static, public). Checked in headless Chromium against the public URL: model loads from the model repo in ~4 s, all three examples and an upload graded, no console errors. Weights + model card public at https://huggingface.co/erdionatola/dr-grade-efficientnet-b0 (CC BY-NC 4.0). README links both. 62 tests pass locally.
+- Results:
+  - Browser scores match PyTorch: 0.0365 / 0.3632 / 1.1029 vs 0.0365 / 0.3633 / 1.1028 on the three examples (JPEG decoder differences only). ~0.3-0.6 s per photo in single-threaded wasm.
+  - ONNX graph vs PyTorch Grad-CAM: score within 1e-5, CAM within 3e-6 on the real weights.
+  - JS preprocessing vs OpenCV: identical pixels in most cases, at most a few pixels off by 1 (fractional area resampling).
+  - The examples come from other cameras (journal figure, old NEI film photo), and the model under-grades them: the DR image is graded 0 (score 0.36), the proliferative one 1 (score 1.10). The page says so next to the examples. It's the single-dataset limitation from Phase 4, seen live.
+- Decisions:
+  - APTOS rule 7 checked before uploading. 7.A limits the data to non-commercial use, 7.B forbids publishing the data. Neither mentions trained weights. Weights are not the data, so they are published with no images or labels, under CC BY-NC 4.0 to keep the non-commercial limit (user approved).
+  - Static Space instead of Gradio: since late 2026, HF returns 402 for Gradio/Docker Spaces on free cpu-basic (PRO required). Static Spaces are free (user decision). Bonus: photos never leave the browser.
+  - The Grad-CAM shortcut makes the browser version possible. The target layer feeds global average pooling and a linear head, so dScore/dA_c = w_c/(H·W) everywhere. The Grad-CAM weights are then the head weights, and Grad-CAM = relu(Σ w_c A_c) after peak scaling (plain CAM). The ONNX graph computes it in the forward pass; a test checks it against the PyTorch Grad-CAM.
+  - Normalisation, CAM, upsampling and peak scaling live inside the ONNX graph, so the only JS port is crop/pad/resize. It reproduces OpenCV exactly (fixed-point RGB2GRAY, INTER_AREA coverage weights, INTER_CUBIC with A=-0.75), so the browser sees the training pixels. Images are decoded without colour management, because OpenCV ignores ICC profiles too.
+  - safetensors for the Python weights (no pickle, so loading cannot run code); one self-contained `model.onnx` (16.5 MB) for the browser.
+  - onnxruntime-web 1.31.1 from jsDelivr with an SRI hash; wasm only, single thread (Spaces don't send the cross-origin-isolation headers that wasm threads need).
+  - Examples: three openly licensed fundus photos from Wikimedia Commons (CC0, CC BY 4.0, public domain), licenses read from the Commons API, none from APTOS. They are downloaded at deploy time, never committed, and credited on the page and in the Space card.
+  - `?model=` override accepts same-origin paths only (the CI smoke test serves a tiny model locally), so a crafted link can't make the page load someone else's model.
+  - Grad-CAM overlay left unmasked even though it often peaks in the black corners: masking to the fundus would hide where the model actually responds (coarse 16x16 map, a known Phase 4 limitation).
+  - Gradio app removed rather than kept as a second UI: one demo to maintain, and `Predictor` covers Python use.
+
 ## Ideas
+- WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
+- Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.
+- An image-quality / "is this a fundus photo" check before grading: the model always returns a grade, even for a cat photo.
+- Dependabot for the pinned onnxruntime-web version (SRI hash must be updated with it).
 - Dependabot for GitHub Actions and uv to keep pinned versions current.
 - Report a Kaggle-API bug: kaggle 2.2.5 imports `six` but doesn't list it as a dependency.
 - Initialise the regression head bias to the mean train grade (~1.1) for a faster start.

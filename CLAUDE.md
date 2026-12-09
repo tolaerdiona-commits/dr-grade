@@ -1,6 +1,6 @@
 # DR Grade
 
-Diabetic retinopathy grading (0-4) from retina photos + Grad-CAM + Gradio demo. Portfolio project, not clinical.
+Diabetic retinopathy grading (0-4) from retina photos + Grad-CAM + in-browser demo (static HF Space). Portfolio project, not clinical.
 
 ## Commands
 - Install: `uv sync`
