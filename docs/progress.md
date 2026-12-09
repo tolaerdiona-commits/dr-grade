@@ -27,9 +27,14 @@
   - Rules and data description read through `kaggle competitions pages` (the kaggle.com pages need JavaScript).
 - Known limitation: APTOS has no patient ids, so both eyes of one patient can land in different splits.
 
-## Phase 3: Baseline training (M3) - code done 2026-12-09, Kaggle run pending
+## Phase 3: Baseline training (M3) - done 2026-12-09
 - Built: `dr_grade.config` (YAML -> dataclass, unknown keys rejected), `dr_grade.metrics` (QWK, threshold rounding, threshold search), `dr_grade.dataset` (one-off preprocessed image cache + seeded augmenting dataset), `dr_grade.train` (training loop), `scripts/train.py`, `configs/baseline.yaml`, `notebooks/train_kaggle.ipynb`, CPU smoke test (2 steps, synthetic images, no weight download).
-- Done when: pending the user's Kaggle run (log.csv + best val QWK). Locally: 36 tests pass; CLI checked end to end on 4 real images on CPU (pretrained weights, cache, CSV, checkpoint, thresholds).
+- Done when: Kaggle GPU run of commit 2d129c5 (merge of PR #3) finished end to end; `best.pt` is in the Kaggle output (not in git), and `log.csv` logs val QWK for all 15 epochs. CI green on PR #3, smoke test included. Locally: 36 tests pass.
+- Results (val split, 550 images; test not touched):
+  - Best val QWK **0.878** at epoch 12 (default thresholds 0.5/1.5/2.5/3.5).
+  - Val QWK with tuned thresholds: 0.890, thresholds 0.772 / 1.482 / 2.302 / 3.352. Optimistic, because they were tuned on the same val set; Phase 4 reports the test number.
+  - Training: about 37 s per epoch (47 s for epoch 1), about 9.5 min for 15 epochs, plus the one-off image cache.
+- Val QWK curve: 0.53 -> 0.82 over epochs 1-5. Epoch 6 collapsed to 0.47 (val loss 3.41, up from 0.51) at LR 3.6e-4 and recovered by epoch 8: one unstable epoch at high LR, not a trend. From epoch 8 on, as the cosine LR decays, it plateaus at 0.84-0.88. Epochs 12/14/15 score 0.878/0.877/0.876, so the best epoch is not an isolated spike. Train loss 0.35 vs val loss 0.39 at the end: little overfitting. Swings of up to 0.04 between neighbouring late epochs (e.g. 0.878 -> 0.839) show how noisy val QWK is on 550 images, so the +0.012 from threshold tuning is within that noise.
 - Decisions:
   - Regression head (1 output) + MSE: grades are ordinal, so predicting 3 for a 4 should cost less than predicting 0; thresholds turn the score into a grade.
   - Best epoch chosen by val QWK at the default thresholds (0.5/1.5/2.5/3.5); thresholds tuned only once, on that epoch's val predictions. Tuning every epoch and picking the max would fit val twice. The tuned val QWK is optimistic; Phase 4 test gives the honest number.
@@ -47,4 +52,6 @@
 - Report a Kaggle-API bug: kaggle 2.2.5 imports `six` but doesn't list it as a dependency.
 - Initialise the regression head bias to the mean train grade (~1.1) for a faster start.
 - Test-time augmentation (flips) for the final predictions.
+- Gradient clipping or a lower peak LR (e.g. 3e-4) to avoid the one-epoch val collapse seen at epoch 6.
+- An EMA of the weights to smooth the epoch-to-epoch swings in val QWK.
 - Patient-level grouping if a dataset with patient ids is ever used (avoids left/right-eye leakage).
