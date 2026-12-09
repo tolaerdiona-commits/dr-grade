@@ -23,6 +23,15 @@ uv sync --group data
 uv run python scripts/download_data.py   # needs KAGGLE_API_TOKEN in .env and the rules accepted
 ```
 
+## Training
+
+Baseline: EfficientNet-B0 (timm, ImageNet weights) with a 1-output regression head, MSE loss, AdamW with warmup + cosine, mixed precision, seed 42. The best epoch is chosen by validation QWK; rounding thresholds are then tuned on validation only. Config: [configs/baseline.yaml](configs/baseline.yaml).
+
+- **Kaggle (GPU):** open [notebooks/train_kaggle.ipynb](notebooks/train_kaggle.ipynb) in a Kaggle notebook with the APTOS competition data attached, GPU and internet on, then Run All.
+- **Local:** `uv run python scripts/train.py --data-dir data/raw --out-dir checkpoints/baseline` (override values with `--set epochs=5 batch_size=8`).
+
+Outputs: `log.csv` (per-epoch loss, val QWK), `summary.json` (best val QWK, tuned thresholds), `best.pt` (checkpoint, never committed).
+
 ## Tech stack
 
 Python 3.11, PyTorch + timm, Gradio on Hugging Face Spaces, pytest + ruff, GitHub Actions.

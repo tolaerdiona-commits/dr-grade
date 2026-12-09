@@ -10,7 +10,11 @@ dependencies = [
     "numpy>=2.4.6",
     "opencv-python-headless>=5.1.0.95",
     "pandas>=3.1.2",
+    "pyyaml>=6.0.4",
     "scikit-learn>=1.9.1",
+    "timm>=1.0",
+    "torch>=2.4",
+    "torchvision>=0.19",
 ]
 
 [dependency-groups]
@@ -38,3 +42,14 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "NPY"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+# CPU wheels for torch/torchvision locally and in CI (the default PyPI wheels on Linux
+# pull in several GB of CUDA libraries). Kaggle uses its preinstalled CUDA build.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
