@@ -20,6 +20,8 @@ jobs:
           cache-dependency-glob: uv.lock
       - name: Install
         run: uv sync --locked --python 3.11
+      - name: Install headless Chromium (demo smoke test)
+        run: uv run playwright install --with-deps chromium-headless-shell
       - name: Lint
         run: |
           uv run ruff check .

@@ -4,7 +4,7 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 ## Stack
 - Python 3.11: standard for ML
 - PyTorch + timm: pretrained EfficientNet/ResNet, quick to fine-tune
-- Gradio on HF Spaces: free public demo
+- Static HF Space (ONNX + onnxruntime-web): free public demo. Was Gradio, but HF now charges for Gradio Spaces on CPU (changed in Phase 5).
 - pytest + ruff: tests and lint
 - GitHub Actions: CI on every PR
 ## Phases
@@ -21,7 +21,7 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 - Tasks: test split only: QWK, accuracy, confusion matrix, per-class recall, referable DR (grade >= 2) sensitivity/specificity; Grad-CAM on correct and wrong cases; limitations section
 - Done when: docs/results.md has the numbers and plots, README shows QWK, referable-DR sensitivity and links to a public Kaggle notebook with the heatmap gallery (no real heatmaps in the repo: APTOS rule 7.B forbids republishing the photos)
 ### Phase 5: Demo (M6)
-- Tasks: Gradio app (upload, grade, heatmap, disclaimer), deploy to HF Spaces on CPU, model weights hosted on HF Hub
+- Tasks: browser demo (upload, grade, heatmap, disclaimer) on a free static HF Space, model weights hosted on HF Hub. Changed from a Gradio app on CPU because HF now requires a paid plan for that.
 - Done when: the public demo link works and is in the README
 ## Constraints
 - Dev branch + PR to main, CI green before merge

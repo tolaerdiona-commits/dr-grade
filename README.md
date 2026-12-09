@@ -6,7 +6,11 @@ Predicts the diabetic retinopathy (DR) grade (0-4) of a retina photo and shows w
 
 ## Demo
 
-_Coming in Phase 5: public Gradio demo on Hugging Face Spaces._
+**Live demo: [huggingface.co/spaces/erdionatola/dr-grade](https://huggingface.co/spaces/erdionatola/dr-grade)** (not for clinical use)
+
+Choose a fundus photo or one of three openly licensed examples (none from APTOS, sources cited on the page). You get the predicted grade, the continuous score against the rounding thresholds, and a Grad-CAM overlay. The model runs in the browser with onnxruntime-web, so photos are never uploaded.
+
+**Weights and model card: [huggingface.co/erdionatola/dr-grade-efficientnet-b0](https://huggingface.co/erdionatola/dr-grade-efficientnet-b0)** (CC BY-NC 4.0: trained on APTOS data, which may be used for non-commercial purposes only).
 
 ## Features
 
@@ -41,9 +45,21 @@ The test split (550 images) is read once, in Phase 4, with the thresholds tuned 
 
 Outputs: `metrics.json` (aggregates only), `confusion_matrix.png`, `gradcam_correct.png`, `gradcam_wrong.png`, `predictions.csv`, `gallery.csv`. The Grad-CAM images and CSVs contain competition photos or per-image labels and are never committed. Full write-up: [docs/results.md](docs/results.md).
 
+## Demo deployment
+
+The Phase 3 checkpoint is exported to `model.safetensors` + `config.json` (Python) and `model.onnx` (browser). The ONNX graph returns the score and the CAM: with global average pooling and a linear head, Grad-CAM equals the forward-only CAM, so the browser needs no backward pass. The page ([hf/space/](hf/space/)) ports the OpenCV preprocessing to JavaScript. Tests check it against Python pixel by pixel, check the ONNX outputs against PyTorch Grad-CAM, and run the page in headless Chromium in CI.
+
+```bash
+uv run python scripts/publish_hf.py model --checkpoint best.pt   # stage in outputs/hf/model
+uv run python scripts/publish_hf.py space                        # stage in outputs/hf/space
+# add --upload (with: uv run --env-file .env ...) to push; needs HF_TOKEN
+```
+
+Python inference without the browser: `Predictor.from_pretrained(dir).predict(rgb_image)` in [src/dr_grade/inference.py](src/dr_grade/inference.py).
+
 ## Tech stack
 
-Python 3.11, PyTorch + timm, Gradio on Hugging Face Spaces, pytest + ruff, GitHub Actions.
+Python 3.11, PyTorch + timm, ONNX + onnxruntime-web on a static Hugging Face Space, pytest + ruff + Playwright, GitHub Actions.
 
 ## Setup
 
