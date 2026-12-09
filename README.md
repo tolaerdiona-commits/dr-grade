@@ -32,6 +32,15 @@ Baseline: EfficientNet-B0 (timm, ImageNet weights) with a 1-output regression he
 
 Outputs: `log.csv` (per-epoch loss, val QWK), `summary.json` (best val QWK, tuned thresholds), `best.pt` (checkpoint, never committed).
 
+## Evaluation
+
+The test split (550 images) is read once, in Phase 4, with the thresholds tuned on val in Phase 3 (no re-tuning). Before touching test, the val split is re-scored and must reproduce the checkpoint's val QWK. Metrics come with 95% bootstrap CIs; Grad-CAM shows one correct case per grade and the five largest errors.
+
+- **Kaggle:** open [notebooks/evaluate_kaggle.ipynb](notebooks/evaluate_kaggle.ipynb) with the APTOS data and the training notebook's output (`best.pt`) attached, then Run All.
+- **Local:** `uv run python scripts/evaluate.py --checkpoint checkpoints/baseline/best.pt --data-dir data/raw --out-dir outputs/eval`
+
+Outputs: `metrics.json` (aggregates only), `confusion_matrix.png`, `gradcam_correct.png`, `gradcam_wrong.png`, `predictions.csv`, `gallery.csv`. The Grad-CAM images and CSVs contain competition photos or per-image labels and are never committed. Full write-up: [docs/results.md](docs/results.md).
+
 ## Tech stack
 
 Python 3.11, PyTorch + timm, Gradio on Hugging Face Spaces, pytest + ruff, GitHub Actions.

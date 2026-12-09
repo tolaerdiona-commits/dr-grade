@@ -1,0 +1,301 @@
+"""Phase 4: evaluate a checkpoint once on the held-out test split.
+
+Order of operations, so the test split is never spent on a broken pipeline:
+1. Re-predict the val split and check it reproduces the val QWK stored in the
+   checkpoint. If it does not, stop before the test split is read.
+2. Predict the test split and round with the thresholds saved in the checkpoint
+   (tuned on val in Phase 3; never re-tuned here).
+3. Metrics with percentile-bootstrap 95% CIs, a confusion-matrix plot and Grad-CAM
+   galleries of correct and wrong test cases.
+
+`metrics.json` holds aggregates only. Per-image labels and predictions go to
+`predictions.csv` and `gallery.csv`, which stay in the run's output (never commit
+them: the competition rules forbid redistributing the data).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+from torch import nn
+from torch.utils.data import DataLoader
+
+from dr_grade import GRADE_NAMES, NUM_CLASSES
+from dr_grade.config import TrainConfig
+from dr_grade.data import load_split
+from dr_grade.dataset import FundusDataset, cache_images
+from dr_grade.gradcam import default_cam_layer, grad_cam
+from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
+from dr_grade.preprocess import load_image
+from dr_grade.train import _git_commit, build_model, predict
+
+REFERABLE_FROM = 2  # referable DR: grade >= 2 (moderate or worse)
+
+
+# --- Metrics --------------------------------------------------------------------------
+
+
+def confusion_matrix(y_true, y_pred, num_classes: int = NUM_CLASSES) -> np.ndarray:
+    """Counts with true grades as rows and predicted grades as columns."""
+    cm = np.zeros((num_classes, num_classes), dtype=int)
+    np.add.at(cm, (np.asarray(y_true, int), np.asarray(y_pred, int)), 1)
+    return cm
+
+
+def _ratio(num: float, den: float) -> float:
+    return num / den if den else math.nan
+
+
+def grade_metrics(y_true, y_pred, num_classes: int = NUM_CLASSES) -> dict[str, float]:
+    """Point metrics as a flat dict (NaN where undefined, e.g. a class with no images).
+
+    Keys: qwk, accuracy, recall_<grade>, sensitivity, specificity. Sensitivity and
+    specificity are for referable DR (grade >= 2) derived from the 5-class prediction.
+    """
+    y_true, y_pred = np.asarray(y_true, int), np.asarray(y_pred, int)
+    cm = confusion_matrix(y_true, y_pred, num_classes)
+    out = {"qwk": qwk(y_true, y_pred, num_classes), "accuracy": float(np.mean(y_true == y_pred))}
+    for g in range(num_classes):
+        out[f"recall_{g}"] = _ratio(cm[g, g], cm[g].sum())
+    ref_true, ref_pred = y_true >= REFERABLE_FROM, y_pred >= REFERABLE_FROM
+    out["sensitivity"] = _ratio(np.sum(ref_true & ref_pred), np.sum(ref_true))
+    out["specificity"] = _ratio(np.sum(~ref_true & ~ref_pred), np.sum(~ref_true))
+    return out
+
+
+def bootstrap_ci(
+    y_true, y_pred, n_boot: int = 2000, seed: int = 42, level: float = 0.95
+) -> dict[str, tuple[float, float]]:
+    """Percentile-bootstrap CIs for every `grade_metrics` key (images resampled)."""
+    y_true, y_pred = np.asarray(y_true, int), np.asarray(y_pred, int)
+    rng = np.random.default_rng(seed)
+    samples: dict[str, list[float]] = defaultdict(list)
+    for _ in range(n_boot):
+        idx = rng.integers(0, len(y_true), len(y_true))
+        for key, value in grade_metrics(y_true[idx], y_pred[idx]).items():
+            samples[key].append(value)
+    alpha = (1 - level) / 2
+    cis = {}
+    for key, values in samples.items():
+        arr = np.asarray(values, dtype=float)
+        arr = arr[~np.isnan(arr)]
+        cis[key] = (
+            (float(np.quantile(arr, alpha)), float(np.quantile(arr, 1 - alpha)))
+            if arr.size
+            else (math.nan, math.nan)
+        )
+    return cis
+
+
+def summarize(y_true, y_pred, n_boot: int = 2000, seed: int = 42) -> dict:
+    """Nested, JSON-ready metrics with 95% CIs (aggregates only, no per-image data)."""
+    y_true, y_pred = np.asarray(y_true, int), np.asarray(y_pred, int)
+    point, ci = grade_metrics(y_true, y_pred), bootstrap_ci(y_true, y_pred, n_boot, seed)
+
+    def stat(key: str) -> dict:
+        return {"value": point[key], "ci95": list(ci[key])}
+
+    cm = confusion_matrix(y_true, y_pred)
+    ref_true, ref_pred = y_true >= REFERABLE_FROM, y_pred >= REFERABLE_FROM
+    return {
+        "n": int(len(y_true)),
+        "qwk": stat("qwk"),
+        "accuracy": stat("accuracy"),
+        "per_class_recall": {
+            str(g): {"name": GRADE_NAMES[g], "n": int(cm[g].sum()), **stat(f"recall_{g}")}
+            for g in range(NUM_CLASSES)
+        },
+        "referable_dr": {
+            "definition": f"grade >= {REFERABLE_FROM}",
+            "sensitivity": stat("sensitivity"),
+            "specificity": stat("specificity"),
+            "tp": int(np.sum(ref_true & ref_pred)),
+            "fn": int(np.sum(ref_true & ~ref_pred)),
+            "tn": int(np.sum(~ref_true & ~ref_pred)),
+            "fp": int(np.sum(~ref_true & ref_pred)),
+        },
+        "confusion_matrix": cm.tolist(),
+        "bootstrap": {"n_resamples": n_boot, "seed": seed, "method": "percentile"},
+    }
+
+
+def _json_safe(obj):
+    """Replace NaN with None so the output is strict JSON."""
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, float) and math.isnan(obj):
+        return None
+    return obj
+
+
+# --- Grad-CAM case selection ------------------------------------------------------------
+
+
+def select_cases(pred_df: pd.DataFrame, n_wrong: int = 5, seed: int = 42) -> pd.DataFrame:
+    """Pick gallery cases from a frame with `diagnosis`, `pred`, `score`.
+
+    Correct: one random correctly graded image per true grade (not the most confident,
+    to avoid cherry-picking). Wrong: the `n_wrong` largest |score - true grade| errors.
+    Returns the picks with a `kind` column ("correct" / "wrong").
+    """
+    ok = pred_df[pred_df["diagnosis"] == pred_df["pred"]]
+    correct = [
+        ok[ok["diagnosis"] == g].sample(1, random_state=seed)
+        for g in range(NUM_CLASSES)
+        if (ok["diagnosis"] == g).any()
+    ]
+    bad = pred_df[pred_df["diagnosis"] != pred_df["pred"]]
+    err = (bad["score"] - bad["diagnosis"]).abs()
+    wrong = bad.loc[err.sort_values(ascending=False, kind="stable").index[:n_wrong]]
+    parts = [*(c.assign(kind="correct") for c in correct), wrong.assign(kind="wrong")]
+    return pd.concat(parts).reset_index(drop=True)
+
+
+# --- Pipeline ---------------------------------------------------------------------------
+
+
+def load_model(checkpoint: str | Path, device: torch.device) -> tuple[nn.Module, TrainConfig, dict]:
+    """Rebuild the model from a Phase 3 checkpoint (no pretrained download)."""
+    ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    cfg = dataclasses.replace(TrainConfig(**ckpt["config"]), pretrained=False)
+    model = build_model(cfg)
+    model.load_state_dict(ckpt["model"])
+    return model.to(device).eval(), cfg, ckpt
+
+
+def _scores(model, df, image_dir, device, batch_size, num_workers) -> np.ndarray:
+    mean, std = model.pretrained_cfg["mean"], model.pretrained_cfg["std"]
+    ds = FundusDataset(df.id_code, df.diagnosis, image_dir, mean, std)
+    loader = DataLoader(ds, batch_size=batch_size, num_workers=num_workers)
+    # fp32 (no AMP): evaluation runs once, so exact numbers beat a few seconds saved.
+    preds, _ = predict(model, loader, device, False, nn.MSELoss())
+    return preds
+
+
+def evaluate_test(
+    checkpoint: str | Path,
+    data_dir: str | Path,
+    out_dir: str | Path,
+    cache_dir: str | Path,
+    splits_csv: str | Path = "data/splits.csv",
+    n_boot: int = 2000,
+    seed: int = 42,
+    n_wrong: int = 5,
+    val_tolerance: float = 0.01,
+    batch_size: int = 32,
+    num_workers: int = 2,
+    overwrite: bool = False,
+) -> dict:
+    """Run the one-off test evaluation; write metrics.json, plots and per-image CSVs."""
+    from dr_grade.plots import plot_confusion_matrix, plot_gradcam_gallery
+
+    data_dir, out_dir = Path(data_dir), Path(out_dir)
+    metrics_path = out_dir / "metrics.json"
+    if metrics_path.exists() and not overwrite:
+        raise FileExistsError(f"{metrics_path} exists: the test split is evaluated once")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model, cfg, ckpt = load_model(checkpoint, device)
+    thresholds = [float(t) for t in ckpt["thresholds"]]
+    labels_csv = data_dir / "train.csv"
+
+    def cached(ids):
+        return cache_images(
+            ids, data_dir / "train_images", cache_dir, cfg.image_size, cfg.ben_graham,
+            workers=max(num_workers, 1),
+        )  # fmt: skip
+
+    # 1. Val check: the pipeline must reproduce the Phase 3 val QWK before test is read.
+    val_df = load_split("val", splits_csv, labels_csv)
+    val_scores = _scores(
+        model, val_df, cached(list(val_df.id_code)), device, batch_size, num_workers
+    )
+    y_val = val_df.diagnosis.to_numpy()
+    val_check = {
+        "qwk_default_thresholds": qwk(y_val, apply_thresholds(val_scores, DEFAULT_THRESHOLDS)),
+        "expected_qwk_default": float(ckpt["val_qwk"]),
+        "qwk_saved_thresholds": qwk(y_val, apply_thresholds(val_scores, thresholds)),
+        "expected_qwk_saved": float(ckpt.get("val_qwk_tuned", math.nan)),
+    }
+    diff = abs(val_check["qwk_default_thresholds"] - val_check["expected_qwk_default"])
+    print(f"val check: {json.dumps(val_check)}", flush=True)
+    if diff > val_tolerance:
+        raise RuntimeError(
+            f"val QWK {val_check['qwk_default_thresholds']:.4f} differs from the checkpoint's "
+            f"{val_check['expected_qwk_default']:.4f} by {diff:.4f} > {val_tolerance}: "
+            "eval pipeline does not match training. Test split was not read."
+        )
+
+    # 2. Test split, saved thresholds, no re-tuning.
+    test_df = load_split("test", splits_csv, labels_csv, allow_test=True)
+    test_dir = cached(list(test_df.id_code))
+    scores = _scores(model, test_df, test_dir, device, batch_size, num_workers)
+    y_true, y_pred = test_df.diagnosis.to_numpy(), apply_thresholds(scores, thresholds)
+    pred_df = test_df.assign(score=np.round(scores, 4), pred=y_pred)
+    pred_df.to_csv(out_dir / "predictions.csv", index=False)
+
+    # 3. Metrics + plots.
+    metrics = {
+        "split": "test",
+        **summarize(y_true, y_pred, n_boot, seed),
+        "thresholds": thresholds,
+        # Secondary: default rounding, to show whether the val-tuned thresholds transfer.
+        "qwk_default_thresholds": qwk(y_true, apply_thresholds(scores, DEFAULT_THRESHOLDS)),
+        "val_check": val_check,
+        "checkpoint": {
+            "epoch": ckpt.get("epoch"),
+            "model_name": cfg.model_name,
+            "image_size": cfg.image_size,
+            "ben_graham": cfg.ben_graham,
+        },
+        "device": str(device),
+        "git_commit": _git_commit(),
+    }
+    plot_confusion_matrix(np.asarray(metrics["confusion_matrix"]), out_dir / "confusion_matrix.png")
+
+    cases = select_cases(pred_df, n_wrong=n_wrong, seed=seed)
+    layer_name, layer = default_cam_layer(model)
+    mean = np.asarray(model.pretrained_cfg["mean"], np.float32) * 255
+    std = np.asarray(model.pretrained_cfg["std"], np.float32) * 255
+    cams, images = [], []
+    for id_code in cases.id_code:
+        img = load_image(test_dir / f"{id_code}.png")
+        x = torch.from_numpy(((img.astype(np.float32) - mean) / std).transpose(2, 0, 1).copy())
+        cam, _ = grad_cam(model, layer, x[None].to(device))
+        images.append(img)
+        cams.append(cam)
+    cases.to_csv(out_dir / "gallery.csv", index=False)
+    for kind in ("correct", "wrong"):
+        idx = [i for i, k in enumerate(cases.kind) if k == kind]
+        if idx:
+            titles = [
+                f"true {cases.diagnosis[i]} / pred {cases.pred[i]}\nscore {cases.score[i]:.2f}"
+                for i in idx
+            ]
+            plot_gradcam_gallery(
+                [images[i] for i in idx],
+                [cams[i] for i in idx],
+                titles,
+                out_dir / f"gradcam_{kind}.png",
+                title=f"Grad-CAM, {kind} test predictions ({layer_name})",
+            )
+    metrics["gradcam"] = {
+        "layer": layer_name,
+        "n_correct": int((cases.kind == "correct").sum()),
+        "n_wrong": int((cases.kind == "wrong").sum()),
+    }
+    metrics["seconds"] = round(time.time() - t_start, 1)
+    metrics = _json_safe(metrics)
+    metrics_path.write_text(json.dumps(metrics, indent=2))
+    return metrics
