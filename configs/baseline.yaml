@@ -1,0 +1,23 @@
+# Phase 3 baseline: EfficientNet-B0, regression head, threshold rounding.
+# Run: uv run python scripts/train.py --config configs/baseline.yaml --data-dir <dir>
+seed: 42
+
+# Model (timm). Single output = continuous grade.
+model_name: efficientnet_b0
+pretrained: true
+drop_rate: 0.2
+
+# Data
+image_size: 512
+ben_graham: false  # natural colours match the ImageNet-pretrained weights
+num_workers: 4
+
+# Optimisation
+epochs: 15
+batch_size: 16
+lr: 5.0e-4
+weight_decay: 1.0e-5
+warmup_epochs: 1.0
+loss: mse
+amp: true  # mixed precision (CUDA only)
+max_steps_per_epoch: null

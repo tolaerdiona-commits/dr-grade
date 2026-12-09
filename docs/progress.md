@@ -27,7 +27,24 @@
   - Rules and data description read through `kaggle competitions pages` (the kaggle.com pages need JavaScript).
 - Known limitation: APTOS has no patient ids, so both eyes of one patient can land in different splits.
 
+## Phase 3: Baseline training (M3) - code done 2026-12-09, Kaggle run pending
+- Built: `dr_grade.config` (YAML -> dataclass, unknown keys rejected), `dr_grade.metrics` (QWK, threshold rounding, threshold search), `dr_grade.dataset` (one-off preprocessed image cache + seeded augmenting dataset), `dr_grade.train` (training loop), `scripts/train.py`, `configs/baseline.yaml`, `notebooks/train_kaggle.ipynb`, CPU smoke test (2 steps, synthetic images, no weight download).
+- Done when: pending the user's Kaggle run (log.csv + best val QWK). Locally: 36 tests pass; CLI checked end to end on 4 real images on CPU (pretrained weights, cache, CSV, checkpoint, thresholds).
+- Decisions:
+  - Regression head (1 output) + MSE: grades are ordinal, so predicting 3 for a 4 should cost less than predicting 0; thresholds turn the score into a grade.
+  - Best epoch chosen by val QWK at the default thresholds (0.5/1.5/2.5/3.5); thresholds tuned only once, on that epoch's val predictions. Tuning every epoch and picking the max would fit val twice. The tuned val QWK is optimistic; Phase 4 test gives the honest number.
+  - Threshold search: coordinate search on a 0.01 grid between neighbouring thresholds; keeps them sorted and never ends worse than the defaults.
+  - Own 10-line QWK instead of sklearn's: returns 0 instead of NaN when kappa is undefined (tiny smoke-test batches); a test checks it matches sklearn.
+  - Preprocessed images cached once at training size: raw APTOS PNGs are up to ~3000 px, and decoding them every epoch would starve the GPU.
+  - Augmentation RNG seeded from (seed, epoch, index), so runs are reproducible regardless of worker count. Train DataLoader workers are not persistent: persistent workers keep a stale copy of the dataset and would repeat epoch 1's augmentations (caught in a local check).
+  - Full cuDNN determinism not forced (speed); seeds are fixed, so runs are close but not bit-identical on GPU.
+  - torch/torchvision come from the PyTorch CPU index locally and in CI (the default Linux wheels pull several GB of CUDA libraries). Kaggle uses its preinstalled CUDA torch: the notebook runs the code with `PYTHONPATH=src` instead of installing the package, so pip cannot replace it.
+  - Ben Graham off for the baseline: natural colours match the ImageNet-pretrained weights; it stays a config switch.
+  - Checkpoints and logs go to `/kaggle/working/baseline` (Kaggle output); the image cache goes to `/tmp` so it doesn't bloat the output.
+
 ## Ideas
 - Dependabot for GitHub Actions and uv to keep pinned versions current.
 - Report a Kaggle-API bug: kaggle 2.2.5 imports `six` but doesn't list it as a dependency.
+- Initialise the regression head bias to the mean train grade (~1.1) for a faster start.
+- Test-time augmentation (flips) for the final predictions.
 - Patient-level grouping if a dataset with patient ids is ever used (avoids left/right-eye leakage).
