@@ -42,3 +42,6 @@ dist/
 .DS_Store
 .claude/handoff.md
 .claude/settings.local.json
+
+# Private notes (portfolio)
+docs/talking-points.md
