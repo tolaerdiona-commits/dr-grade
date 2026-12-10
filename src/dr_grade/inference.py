@@ -3,7 +3,7 @@
 Weight formats:
 - the Phase 3 training checkpoint (`best.pt`: state dict + config + thresholds);
 - the Hugging Face export (`model.safetensors` + `config.json`), written by
-  `export_pretrained` and loaded by `Predictor.from_pretrained`. safetensors holds
+  `Predictor.save_pretrained` and loaded by `Predictor.from_pretrained`. safetensors holds
   tensors only (no pickle), so loading the published weights cannot run code;
 - `model.onnx` for the browser demo (onnxruntime-web), written by `export_onnx`.
 
@@ -178,8 +178,3 @@ def _to_rgb_uint8(img: np.ndarray) -> np.ndarray:
         scale = 255.0 if img.max() <= 1.0 else 1.0
         img = np.clip(img.astype(np.float32) * scale, 0, 255).astype(np.uint8)
     return np.ascontiguousarray(img)
-
-
-def export_pretrained(checkpoint: str | Path, out_dir: str | Path, extra: dict | None = None):
-    """Convert a training checkpoint to the Hugging Face format; returns `out_dir`."""
-    return Predictor.from_checkpoint(checkpoint).save_pretrained(out_dir, extra)

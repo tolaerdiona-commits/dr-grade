@@ -89,6 +89,13 @@
   - Grad-CAM overlay left unmasked even though it often peaks in the black corners: masking to the fundus would hide where the model actually responds (coarse 16x16 map, a known Phase 4 limitation).
   - Gradio app removed rather than kept as a second UI: one demo to maintain, and `Predictor` covers Python use.
 
+## Portfolio polish - 2026-12-10
+- README rewritten: pitch, demo screenshot (`docs/assets/demo.jpg`, taken from the live Space with the CC0 example; thumbnails credited), architecture diagram, results incl. latency and parity, quick start, limitations and next steps.
+- Dead code removed: `dr_grade.data.GRADES` (duplicate of `GRADE_NAMES`) and `inference.export_pretrained` (unused; `hub.stage_model` calls `save_pretrained`). Lint clean, 62 tests pass.
+- GitHub repo: description no longer mentions Gradio, homepage set to the Space, topics updated (removed `gradio`; added `onnx`, `onnxruntime-web`, `huggingface`, `explainable-ai`, `efficientnet`).
+- Secret check on the full git history: only placeholder values from `.env.example`.
+- Resume bullets and talking points in `docs/talking-points.md` (gitignored).
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.

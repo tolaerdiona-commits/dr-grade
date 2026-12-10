@@ -12,7 +12,6 @@ from pathlib import Path
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-GRADES = {0: "No DR", 1: "Mild", 2: "Moderate", 3: "Severe", 4: "Proliferative DR"}
 SPLITS = ("train", "val", "test")
 DEFAULT_RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}
 DEFAULT_SEED = 42
