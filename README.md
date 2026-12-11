@@ -22,7 +22,7 @@ Grades diabetic retinopathy (0-4) from a retina photo and shows where the model 
 
 - **5-class grading** (0 No DR, 1 Mild, 2 Moderate, 3 Severe, 4 Proliferative): EfficientNet-B0 with a regression head, because the grades are ordered. Thresholds turn the score into a grade.
 - **Grad-CAM heatmaps** in Python and in the browser. The browser version needs no backward pass: with global average pooling and a linear head, Grad-CAM equals the forward-only CAM, so it is built into the ONNX graph.
-- **Honest evaluation:** the test split is locked in code and was read once. A val re-check must pass before test is touched, and every metric has a 95% bootstrap CI.
+- **Honest evaluation:** the test split is locked in code and was read once. A val re-check must pass before test is touched, and every metric has a 95% bootstrap CI. An external test on IDRiD (another clinic and camera, nothing re-tuned) measures how much of that holds up.
 - **Static, private demo:** a 16.5 MB ONNX model plus a JavaScript port of the OpenCV preprocessing that reproduces the Python pixels. Tests check it pixel by pixel.
 - **Reproducible:** seeded split (ids only, no labels), YAML config, uv lockfile, Kaggle notebooks for training and evaluation, and CI with a headless-browser smoke test of the demo.
 
@@ -37,6 +37,7 @@ flowchart LR
     D --> F[Export<br/>safetensors + ONNX with CAM]
     F --> G[HF Hub<br/>model repo]
     G --> H[Static HF Space<br/>onnxruntime-web + JS preprocessing]
+    G --> I[External test<br/>IDRiD, 516 photos]
 ```
 
 ## Results
@@ -57,6 +58,18 @@ Held-out test split (550 images, read once; thresholds fixed on val, not re-tune
 - **Threshold tuning:** it added +0.012 QWK on val and nothing on test (0.8716 tuned vs 0.8723 default), so the val gain was noise.
 - **Speed and size:** training takes ~9.5 min (15 epochs on a Kaggle GPU). In the browser, grading takes 0.3-0.6 s per photo (single-threaded wasm) with a 16.5 MB model.
 - **Parity:** browser scores match PyTorch to about 1e-4 (0.0365 / 0.3632 / 1.1029 vs 0.0365 / 0.3633 / 1.1028 on the three examples). The ONNX CAM matches the PyTorch Grad-CAM within 3e-6.
+
+### External validation (IDRiD)
+
+The same model and thresholds on IDRiD (516 photos from another Indian eye clinic and camera; Porwal et al., IEEE Dataport 2018, [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98), CC BY 4.0). Nothing was retrained or re-tuned.
+
+| Metric | APTOS test (n = 550) | IDRiD (n = 516) |
+|---|---:|---:|
+| QWK | **0.872** (0.842-0.895) | **0.733** (0.691-0.769) |
+| Referable DR sensitivity | **91.0%** (87.1-94.6%) | **65.9%** (60.8-71.0%) |
+| Referable DR specificity | 92.0% (89.1-95.0%) | 96.9% (94.3-99.0%) |
+
+The model under-grades IDRiD photos: 206 of 250 errors are below the true grade, and 91 of the 110 missed referable cases are moderate DR called mild or no DR. The APTOS test numbers do not carry over to a new site. Details: [docs/results.md](docs/results.md#external-validation-idrid).
 
 **Heatmap gallery:** Grad-CAM on correct and wrong test cases is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/dr-grade-test-evaluation-grad-cam). It is not in this repo because the competition rules forbid republishing the photos. Full write-up with per-class recall and error analysis: [docs/results.md](docs/results.md).
 
@@ -110,6 +123,8 @@ EfficientNet-B0 (timm, ImageNet weights), 1-output regression head, MSE loss, Ad
 
 Only `metrics.json` (aggregates) is committed. Grad-CAM images and per-image CSVs contain competition photos or labels and stay out of the repo.
 
+- **External validation (IDRiD):** `uv sync --group data && uv run python scripts/evaluate_idrid.py --out-dir outputs/eval_idrid` (CPU, ~2 min). Downloads the pinned IDRiD mirror and the pinned v1 weights from the Hugging Face Hub.
+
 ### Demo deployment
 
 ```bash
@@ -120,7 +135,7 @@ uv run python scripts/publish_hf.py space                        # stage the sta
 
 ## Limitations and next steps
 
-- **Single dataset, no external validation.** All images come from APTOS (rural clinics in India, a few cameras, one grader). The demo examples come from other cameras and are under-graded: the proliferative example scores 1.10 (Mild). Next: validate on Messidor-2 or IDRiD.
+- **Trained on a single dataset.** All training images come from APTOS (rural clinics in India, a few cameras, one grader). On IDRiD the model under-grades (QWK 0.733, referable sensitivity 65.9%), and so it does on the demo examples (the proliferative example scores 1.10, Mild). Next: recalibrate on part of a new site's data, or train on several datasets.
 - **Grade 4 is under-called**, the usual pull towards the middle of an MSE regression head. Next: an ordinal loss (CORN/CORAL) or a score stretch fitted on val.
 - **Test scores are likely somewhat optimistic.** APTOS has no patient ids, so a patient's two eyes can land in different splits. Small rare classes (29 grade-3 test images) also give wide CIs.
 - **Grad-CAM is coarse (16x16) and only correlational**, and the model grades any image, even one that isn't a fundus photo. Next: a sharper target layer and an "is this a fundus photo" quality check.
