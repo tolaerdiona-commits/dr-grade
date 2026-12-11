@@ -178,6 +178,11 @@
   - Both metrics files now record the sha256 of the weights they scored (`checkpoint.sha256` for the APTOS test read, `model.sha256` for IDRiD), so the two reads can be tied to the same file.
   - One-time reads prepared in `notebooks/evaluate_v2_kaggle.ipynb` (APTOS test, then IDRiD). It checks the best.pt sha256 and the run id against the grid's `selection.json`. It refuses to run if `docs/metrics_test_v2.json` is already in the repo. It must be run with Save & Run All (Commit) only, because each full run re-reads the test split. The demo stays on v1.
 - Next: run the read notebook once. Commit its two `metrics.json` files as `docs/metrics_test_v2.json` and `docs/metrics_idrid_v2.json`. Report v1 vs v2 in docs/results.md.
+- Read attempt 1 (2026-12-11, Kaggle `notebook74a813c979`, code d91aadb): **stopped at guard 2, before either read**. Neither the APTOS test split nor IDRiD was read, so the one-time test read is still unspent.
+  - The grid notebook's output was attached (`kernel_sources: erdiona/notebook33f05910f5`), but `Path("/kaggle/input").rglob("corn_bgoff_s44/best.pt")` found nothing.
+  - Likely cause: pathlib's `rglob` does not enter symlinked folders (checked locally on a mock layout), and Kaggle seems to mount attached notebook outputs through a link. This was not verified on Kaggle.
+  - Fix: the guard cell searches with `os.walk(followlinks=True)`. If the checkpoint is still missing, it prints the input tree and accepts a hand-set `CHECKPOINT`; the sha256 check still applies.
+  - The guards now raise `RuntimeError` instead of `SystemExit`, which a papermill-run notebook might not treat as a failure.
 
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
