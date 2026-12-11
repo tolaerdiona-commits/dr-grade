@@ -99,3 +99,25 @@ uv run python scripts/make_splits.py              # refuses to overwrite the com
 ```
 
 Training (Phase 3) runs in a Kaggle notebook with the competition data attached, so the images don't need to be on a local machine.
+
+# External test set: IDRiD disease grading (Phase 6)
+
+Used only to evaluate the finished v1 model: nothing is trained or tuned on it. Results: [results.md](results.md#external-validation-idrid).
+
+- **Dataset:** Indian Diabetic Retinopathy Image Dataset (IDRiD), disease-grading part, 516 images.
+- **Original:** Porwal P, Pachade S, Kamble R, Kokare M, Deshmukh G, Sahasrabuddhe V, Meriaudeau F. *Indian Diabetic Retinopathy Image Dataset (IDRiD).* IEEE Dataport, 2018. [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98). Data descriptor: *Data* 2018, 3(3):25, [doi:10.3390/data3030025](https://doi.org/10.3390/data3030025).
+- **License:** CC BY 4.0 (attribution required; republishing is allowed, unlike APTOS).
+- **Copy used:** Hugging Face mirror [amin-nejad/idrid-disease-grading](https://huggingface.co/datasets/amin-nejad/idrid-disease-grading), pinned to commit `6dc04fe` (the IEEE Dataport download needs a login). It holds the original JPEGs in two parquet files (train 413, test 103) with one `label` (0-4) per image.
+- **Collection** (from the data descriptor): an eye clinic in Nanded, Maharashtra, India, 2009-2017; Kowa VX-10α camera, 50° field of view, dilated pupils; 4288×2848 JPEG. Graded by medical experts on the international clinical DR scale, the same 0-4 scale as APTOS. The data descriptor does not say how many experts graded each image. The macular-edema risk grade (0-2) is not in the mirror and not used.
+- **In this repo:** no images or per-image labels. `scripts/evaluate_idrid.py` downloads the mirror into `data/external/idrid/` (gitignored). Ids are `<split>_<file stem>`, because the train and test folders reuse file names.
+
+| Grade | train | test | total | share |
+|---|---:|---:|---:|---:|
+| 0 No DR | 134 | 34 | 168 | 32.6% |
+| 1 Mild | 20 | 5 | 25 | 4.8% |
+| 2 Moderate | 136 | 32 | 168 | 32.6% |
+| 3 Severe | 74 | 19 | 93 | 18.0% |
+| 4 Proliferative DR | 49 | 13 | 62 | 12.0% |
+| **all** | **413** | **103** | **516** | |
+
+Referable DR (grade >= 2) is 323 images (62.6%), against 40.6% in APTOS. The counts match the official split.

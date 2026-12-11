@@ -1,10 +1,12 @@
-# Results (Phase 4: held-out test split)
+# Results (Phase 4: held-out test split; Phase 6: external validation)
 
-> **Not for clinical use.** These numbers describe a portfolio model on one public dataset. They are not evidence that it is safe for screening or diagnosis.
+> **Not for clinical use.** These numbers describe a portfolio model trained on one public dataset. They are not evidence that it is safe for screening or diagnosis.
 
 **Test QWK 0.872 (95% CI 0.842-0.895). Referable DR (grade >= 2): sensitivity 91.0% (87.1-94.6%) at specificity 92.0% (89.1-95.0%).**
 
-All numbers come from [metrics_test.json](metrics_test.json) (aggregates only).
+**On an external dataset (IDRiD, 516 images, same model and thresholds): QWK 0.733 (0.691-0.769), referable-DR sensitivity 65.9% (60.8-71.0%) at specificity 96.9% (94.3-99.0%). The model under-grades photos from a new clinic and camera.** See [External validation (IDRiD)](#external-validation-idrid).
+
+APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers from [metrics_idrid.json](metrics_idrid.json) (aggregates only).
 
 ## Setup
 
@@ -71,13 +73,72 @@ Derived from the 5-class prediction (predicted grade >= 2), not from a separate 
   - The maps are faint and diffuse, not sharp spots on individual lesions. At 16x16 resolution, small lesions (microaneurysms, small haemorrhages) cannot show up as distinct spots.
   - All 5 worst errors are proliferative (grade 4) images that were under-called. This matches the confusion matrix: the model's main failure is not reaching grade 4.
 
+## External validation (IDRiD)
+
+Added after the project was finished (scope change on 2026-12-11, see [plan.md](plan.md), Phase 6). Same v1 model, same thresholds: nothing was retrained or re-tuned, and the APTOS test split was not read again (its numbers below are the Phase 4 ones).
+
+### Setup
+
+- **Data:** IDRiD disease grading, all 516 images. The images come from one eye clinic in Nanded, Maharashtra, India, taken 2009-2017 on one camera (Kowa VX-10α, 50° field, dilated pupils), as 4288×2848 JPEGs. They are graded 0-4 on the international clinical DR scale, the same scale as APTOS. The macular-edema grade is not used. IDRiD's own train (413) / test (103) folders only matter for models trained on IDRiD, so both are scored; the test folder alone is reported below as a secondary number.
+- **Source:** Porwal P, Pachade S, Kamble R, Kokare M, Deshmukh G, Sahasrabuddhe V, Meriaudeau F. *Indian Diabetic Retinopathy Image Dataset (IDRiD).* IEEE Dataport, 2018. [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98). CC BY 4.0. Data descriptor: *Data* 2018, 3(3):25, [doi:10.3390/data3030025](https://doi.org/10.3390/data3030025).
+- **Copy used:** the Hugging Face mirror [amin-nejad/idrid-disease-grading](https://huggingface.co/datasets/amin-nejad/idrid-disease-grading) at commit `6dc04fe` (the original JPEGs in parquet). Its grade counts match the official split: train 134 / 20 / 136 / 74 / 49 and test 34 / 5 / 32 / 19 / 13 for grades 0-4. No IDRiD image is in git or CI.
+- **Model:** the published v1 weights, [erdionatola/dr-grade-efficientnet-b0](https://huggingface.co/erdionatola/dr-grade-efficientnet-b0) at commit `1d9c396`. These are the weights the demo uses, byte-identical to the Phase 5 export of the Phase 3 `best.pt`. Thresholds 0.772 / 1.482 / 2.302 / 3.352, as in Phase 4.
+- **Pipeline check (passed):** the APTOS val images are not on the machine that ran this, so the Phase 4 val check could not be repeated. Instead, the pinned weights were run on the three demo example photos and reproduced the Phase 5 PyTorch scores exactly (0.0365 / 0.3633 / 1.1028). Preprocessing is the same code (crop, pad to square, resize to 512). A visual check of 4 preprocessed IDRiD images showed a centred, complete fundus.
+- **Metrics:** `dr_grade.evaluate.summarize`, as in Phase 4: same definitions, 95% percentile bootstrap, 2,000 resamples, seed 42.
+- **Run:** `scripts/evaluate_idrid.py`, commit `96af0b5`, 2026-12-11, CPU, 98 s.
+
+### APTOS test vs IDRiD
+
+| Metric | APTOS test (n = 550) | IDRiD (n = 516) |
+|---|---:|---:|
+| Quadratic weighted kappa (QWK) | **0.872** (0.842-0.895) | **0.733** (0.691-0.769) |
+| Accuracy (5-class) | 70.2% (66.4-74.0%) | 51.6% (47.3-55.6%) |
+| Within one grade | 96.5% | 86.6% |
+| Referable DR sensitivity (grade >= 2) | **91.0%** (87.1-94.6%) | **65.9%** (60.8-71.0%) |
+| Referable DR specificity (grade >= 2) | **92.0%** (89.1-95.0%) | **96.9%** (94.3-99.0%) |
+| Referable TP / FN / FP / TN | 203 / 20 / 26 / 301 | 213 / 110 / 6 / 187 |
+| QWK at default thresholds (0.5 / 1.5 / 2.5 / 3.5) | 0.872 | 0.713 |
+
+| Recall by grade | APTOS test | IDRiD |
+|---|---:|---:|
+| 0 No DR | 95.2% (92.4-97.7%), n = 271 | 87.5% (82.4-92.4%), n = 168 |
+| 1 Mild | 35.7% (24.0-49.0%), n = 56 | 32.0% (13.6-52.0%), n = 25 |
+| 2 Moderate | 52.7% (44.7-60.7%), n = 150 | 36.9% (30.1-44.2%), n = 168 |
+| 3 Severe | 48.3% (29.6-66.7%), n = 29 | 40.9% (30.5-51.3%), n = 93 |
+| 4 Proliferative DR | 34.1% (20.0-48.8%), n = 44 | 17.7% (8.2-27.9%), n = 62 |
+
+The two sets have different grade mixes. Referable DR is 62.6% of IDRiD and 40.5% of APTOS test, and IDRiD has relatively more severe and proliferative images (18% and 12% vs 5% and 8%). Accuracy, sensitivity, specificity and QWK all depend on that mix, so the columns are not a pure model-to-model comparison. Per-class recall does not depend on the mix, and it is lower on IDRiD for every grade (for grade 1 the CIs overlap widely).
+
+![Confusion matrix on IDRiD](assets/confusion_matrix_idrid.png)
+
+### What changed
+
+- **Systematic under-grading.** 206 of the 250 IDRiD errors (82%) are below the true grade. On APTOS test the errors leaned slightly the other way (99 above, 65 below). The mean score by true grade is 0.30 / 0.53 / 1.42 / 2.28 / 2.65. For every grade from 1 up, the average image scores below that grade's lower threshold (0.77 / 1.48 / 2.30 / 3.35).
+- **The sensitivity loss is mostly moderate DR.** 91 of the 110 misses are moderate (grade 2) images, called mild (62) or no DR (29). Another 12 are severe images called mild or no DR, and 7 are proliferative images called mild. On APTOS test only 4 moderate images were called no DR; on IDRiD it is 29.
+- **Specificity goes up for the same reason.** A model that scores low flags fewer images: only 6 of 193 non-referable images are flagged (5 no DR, 1 mild).
+- **Grade 4 gets worse.** 11 of 62 proliferative images (18%) are graded 4, and 45% are called severe. The Phase 4 weakness at the top grade carries over and grows.
+- **Rounding is not the cause.** With the default thresholds QWK is lower still (0.713). The val-tuned thresholds sit below the defaults from grade 2 up, which helps a model that scores low. The gap is in the scores themselves.
+- **IDRiD's official test folder is harder.** On its 103 images QWK is 0.604 (0.474-0.716), against 0.763 (0.721-0.800) on the 413 train-folder images. The grade mix of the two folders is similar, and neither folder was used for anything but scoring. Why the test folder scores lower is not known. Work that trains on IDRiD reports on these 103 images, and the v1 model scores 0.604 there.
+
+### Possible causes (not tested)
+
+- **Camera and image appearance.** IDRiD comes from one camera at one clinic; APTOS mixes cameras and clinics. Some IDRiD photos are dark and low in contrast (seen in the 4-image check), which can hide small lesions.
+- **Grading protocol.** Different clinics and graders. The errors pile up at the mild/moderate boundary, where graders disagree most. If IDRiD's graders call "moderate" at a lower lesion load than APTOS's, a model trained on APTOS labels under-grades. Checking this would need a second grading of the same images.
+- **The demo showed the same pattern.** The Phase 5 example photos from other cameras were also under-graded (the proliferative example scores 1.10, mild).
+
+### What it means
+
+- The APTOS test numbers do not carry over to a new clinic and camera. At 65.9% sensitivity, about one in three referable IDRiD eyes would not be flagged.
+- Closing the gap needs data from the new setting: for example, recalibrate the score or pick an operating point on part of IDRiD and report on the rest, or train on several datasets. Both would tune on IDRiD, which this check rules out; they are listed under Ideas in [progress.md](progress.md).
+- **Limits of this check:** one grade per image (the data paper does not say how many experts graded); 25 mild images, so grade-1 recall has a CI of 13.6-52.0%; and the pipeline check rests on 3 photos rather than the 550-image val check of Phase 4.
+
 ## Limitations
 
 - **No patient ids.** APTOS has one row per image and no patient id, so the two eyes of one patient (and repeat photos) can sit in different splits. The model may have seen the fellow eye of a test image during training, so test scores are likely somewhat optimistic.
 - **Noisy validation.** Val has 550 images. Val QWK swung by up to 0.04 between neighbouring late epochs, and both the best epoch and the thresholds were chosen on that set. The test run confirmed it: the thresholds tuned on val added nothing on test.
 - **Small rare classes.** Test has 29 severe (grade 3) and 44 proliferative (grade 4) images, so their recall CIs are wide (grade 3: 29.6-66.7%). One image moves grade-3 recall by 3.4 points.
 - **Weak on the top grade.** Only 34% of proliferative images are graded 4. For a referral decision this matters less (all but 2 are still flagged referable), but the grade itself is unreliable at the top of the scale.
-- **Single dataset.** All images come from APTOS 2019: rural screening clinics in India, several cameras, one grade per image from one clinician. There is no external validation (e.g. Messidor-2, IDRiD; out of scope), so performance on other populations, cameras or grading protocols is unknown.
+- **Trained on a single dataset.** All training images come from APTOS 2019: rural screening clinics in India, several cameras, one grade per image from one clinician. The one external check so far (IDRiD, one clinic and camera in India) shows a clear drop: QWK 0.733 and referable sensitivity 65.9%, with systematic under-grading (see above). Other populations, cameras and grading protocols (e.g. Messidor-2, EyePACS) are untested.
 - **Label and image noise.** The data page warns of noisy labels and of blurred, under- or over-exposed images. No image-quality filter is applied, and there is no second grader to measure label agreement against.
 - **Referable DR is a by-product.** Sensitivity and specificity come from the 5-class thresholds, which were tuned for QWK. A screening tool would pick its operating point for a target sensitivity instead.
 - **Grad-CAM is coarse and correlational.** A diffuse 16x16 map shows where the score is sensitive, not why. It does not prove the model uses lesions rather than camera or exposure artefacts.
@@ -88,3 +149,4 @@ Derived from the 5-class prediction (predicted grade >= 2), not from a separate 
 1. Kaggle notebook with the APTOS competition data and the Phase 3 `best.pt` attached, internet on: [notebooks/evaluate_kaggle.ipynb](../notebooks/evaluate_kaggle.ipynb), Run All.
 2. Or locally: `uv run python scripts/evaluate.py --checkpoint best.pt --data-dir data/raw --out-dir outputs/eval` (needs all train images).
 3. Redraw the confusion matrix from the metrics: `uv run python scripts/plot_results.py --metrics docs/metrics_test.json --out-dir docs/assets`.
+4. IDRiD external validation (CPU, ~2 min, downloads ~200 MB of IDRiD plus the pinned v1 weights): `uv sync --group data && uv run python scripts/evaluate_idrid.py --out-dir outputs/eval_idrid`. Writes `metrics.json` (copied to `docs/metrics_idrid.json`), `confusion_matrix.png` (copied to `docs/assets/confusion_matrix_idrid.png`) and per-image `predictions.csv` (kept in `outputs/`).

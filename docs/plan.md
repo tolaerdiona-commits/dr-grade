@@ -23,12 +23,17 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 ### Phase 5: Demo (M6)
 - Tasks: browser demo (upload, grade, heatmap, disclaimer) on a free static HF Space, model weights hosted on HF Hub. Changed from a Gradio app on CPU because HF now requires a paid plan for that.
 - Done when: the public demo link works and is in the README
+### Phase 6: External validation (scope change, 2026-12-11)
+- Why: added after Phase 5 at the user's request. Phase 4 named the single dataset as the main limitation and the demo showed under-grading on photos from other cameras; an external test set measures it.
+- Tasks: score the v1 model on IDRiD disease grading (all 516 images; HF mirror `amin-nejad/idrid-disease-grading`, CC BY 4.0; cite the IEEE Dataport original) through `dr_grade.evaluate` with the saved v1 thresholds. No retraining, no re-tuning, same metrics and bootstrap CIs as Phase 4. No IDRiD images in git or CI.
+- Done when: docs/results.md has an "External validation (IDRiD)" section with APTOS test and IDRiD side by side, and CI is green
 ## Constraints
 - Dev branch + PR to main, CI green before merge
 - Tests use small synthetic images only, no real data in CI
 - Never commit images, checkpoints or credentials
 - No AI co-author lines in commits
-- Test split touched only in Phase 4
+- Test split touched only in Phase 4 (Phase 6 reuses the Phase 4 numbers; it does not read the APTOS test split again)
+- External data (Phase 6) is for evaluation only: nothing is trained or tuned on it
 - Log progress in docs/progress.md; out-of-scope ideas go under "Ideas" there
 ## Out of scope
-Extra datasets (EyePACS, Messidor-2, IDRiD), ensembles, clinical claims, a mobile app, hyperparameter sweeps
+Extra training datasets (EyePACS, Messidor-2, IDRiD), ensembles, clinical claims, a mobile app, hyperparameter sweeps. IDRiD as an external test set moved into scope in Phase 6 (2026-12-11); training or tuning on it stays out.

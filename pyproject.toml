@@ -23,6 +23,7 @@ dependencies = [
 [dependency-groups]
 data = [
     "kaggle>=1.8.0",
+    "pyarrow>=26.0.1",
     "six>=1.17.0",
 ]
 dev = [

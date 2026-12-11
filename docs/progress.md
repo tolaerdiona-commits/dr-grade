@@ -96,6 +96,29 @@
 - Secret check on the full git history: only placeholder values from `.env.example`.
 - Resume bullets and talking points in `docs/talking-points.md` (gitignored).
 
+## Phase 6: External validation (IDRiD) - done 2026-12-11 (scope change)
+- Scope change: IDRiD was listed as out of scope in docs/plan.md. The user added external validation after the project was finished; plan.md now has a Phase 6, and training or tuning on IDRiD stays out of scope.
+- Built: `dr_grade.external` (pinned downloads of the IDRiD mirror and the v1 weights, parquet -> JPEG extraction with split-prefixed ids, `evaluate_external`), `scripts/evaluate_idrid.py`, an `ext` option on `dataset.cache_images` (IDRiD images are JPEGs), `tests/test_external.py` (synthetic JPEGs, random 64 px model), `docs/metrics_idrid.json`, `docs/assets/confusion_matrix_idrid.png`, the "External validation (IDRiD)" section in docs/results.md, and an IDRiD section in docs/data.md. 68 tests pass locally.
+- Done when: results.md has APTOS test and IDRiD side by side; run of commit 96af0b5 on CPU, 98 s; CI green on the PR.
+- Results (IDRiD, 516 images, 95% bootstrap CI; APTOS test in brackets):
+  - QWK **0.733** (0.691-0.769) [0.872]; accuracy 51.6% [70.2%]; within one grade 86.6% [96.5%].
+  - Referable DR: sensitivity **65.9%** (60.8-71.0%) [91.0%], specificity 96.9% (94.3-99.0%) [92.0%]; TP 213 / FN 110 / FP 6 / TN 187.
+  - Recall by grade 0-4: 87.5 / 32.0 / 36.9 / 40.9 / 17.7%, lower than APTOS test for every grade.
+  - Systematic under-grading: 206 of 250 errors are below the true grade. Mean score by true grade is 0.30 / 0.53 / 1.42 / 2.28 / 2.65, each below that grade's lower threshold. 91 of the 110 referable misses are moderate images called mild (62) or no DR (29).
+  - Default thresholds score lower still (QWK 0.713), so the gap is in the scores, not the rounding.
+  - IDRiD's official 103-image test folder: QWK 0.604 (0.474-0.716), vs 0.763 (0.721-0.800) on the 413 train-folder images.
+- Decisions:
+  - HF mirror instead of IEEE Dataport: Dataport needs a login. The mirror holds the original 4288x2848 JPEGs, and its grade counts match the official split (train 134/20/136/74/49, test 34/5/32/19/13). It is pinned to commit 6dc04fe, and the original is cited (doi:10.21227/H25W98, CC BY 4.0).
+  - All 516 images scored: nothing is trained on IDRiD, so its train/test split carries no meaning here. The official test folder is reported as a secondary number, for comparison with work that trains on IDRiD.
+  - Weights from the HF model repo pinned to commit 1d9c396 (byte-identical to the Phase 5 export; `best.pt` exists only on Kaggle). The APTOS val images are not local, so instead of the Phase 4 val check, the pinned weights had to reproduce the Phase 5 PyTorch scores of the three demo examples. They did, exactly (0.0365 / 0.3633 / 1.1028).
+  - Saved v1 thresholds, no re-tuning; QWK at default thresholds reported as secondary, as in Phase 4. No recalibration on IDRiD: that would turn the external test into a tuning set.
+  - Metrics through `dr_grade.evaluate.summarize` (and `_scores`, the Phase 4 scoring path), unchanged; per-subset QWK CIs from `bootstrap_ci`. `evaluate_external` checks that the timm normalisation `_scores` uses equals the mean/std in the exported config.
+  - Ids are `<split>_<file stem>`: IDRiD's train and test folders reuse file names (both have `IDRiD_001.jpg`).
+  - JPEG bytes written unchanged and decoded by OpenCV, the same decoder as in training.
+  - `metrics_idrid.json` holds aggregates only and the confusion matrix is built from counts, so both are committed. `predictions.csv` stays in `outputs/`, as in Phase 4. IDRiD images live in `data/external/` (gitignored); tests use synthetic JPEGs only.
+  - pyarrow (to read the parquet) goes in the `data` dependency group, so CI does not install it.
+  - Code committed before the final run, so `git_commit` in the metrics names the exact code (96af0b5).
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.
@@ -111,3 +134,7 @@
 - Fix grade-4 under-calling: ordinal loss (e.g. CORN/CORAL) or a linear stretch of the scores fitted on val.
 - Sharper Grad-CAM: a higher-resolution layer (e.g. the stride-16 block) or Grad-CAM++; the `bn2` maps were diffuse.
 - Patient-level grouping if a dataset with patient ids is ever used (avoids left/right-eye leakage).
+- Recalibrate for a new site: fit a score shift/stretch (or a referable operating point) on part of IDRiD and report on the rest. Phase 6 showed the IDRiD scores sit about one threshold low for every grade.
+- Train on several datasets (APTOS + IDRiD train folder + Messidor-2/EyePACS) and keep one site fully held out.
+- Grad-CAM gallery on IDRiD: CC BY 4.0 allows republishing with attribution, so unlike APTOS the heatmaps could live in the repo.
+- External validation on a second set (e.g. Messidor-2) with a different camera and country.
