@@ -27,13 +27,27 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 - Why: added after Phase 5 at the user's request. Phase 4 named the single dataset as the main limitation and the demo showed under-grading on photos from other cameras; an external test set measures it.
 - Tasks: score the v1 model on IDRiD disease grading (all 516 images; HF mirror `amin-nejad/idrid-disease-grading`, CC BY 4.0; cite the IEEE Dataport original) through `dr_grade.evaluate` with the saved v1 thresholds. No retraining, no re-tuning, same metrics and bootstrap CIs as Phase 4. No IDRiD images in git or CI.
 - Done when: docs/results.md has an "External validation (IDRiD)" section with APTOS test and IDRiD side by side, and CI is green
+### Phase 7: v2 model (2x2 on APTOS val), started 2026-12-11
+- Why: v1 (EfficientNet-B0 + MSE regression) under-calls grade 4 (test recall 34%) and under-grades on IDRiD (QWK 0.733). Two candidate fixes from the Ideas list: an ordinal loss (CORN) and Ben Graham colour normalisation (removes lighting and camera differences).
+- Experiment: loss {MSE, CORN} x Ben Graham {off, on} = 4 recipes, 3 seeds each (42, 43, 44) = 12 runs. Everything else as `configs/baseline.yaml` (EfficientNet-B0, 512 px, 15 epochs, AdamW lr 5e-4, batch 16, AMP). Train split for training, val split for every choice. Grid in `configs/phase7_grid.yaml`.
+- Decoding (fixed now, no threshold tuning): MSE rounds the score at 0.5 / 1.5 / 2.5 / 3.5; CORN uses its own rule, grade = number of k with P(grade > k) > 0.5. Phase 4 showed the val-tuned thresholds added nothing on test, and one fixed rule per head keeps the four recipes on equal terms. MSE runs still store val-tuned thresholds in the checkpoint, but they are not used for selection or reporting.
+- Per run: the best epoch is the one with the highest val QWK (as in v1). Its val QWK and val grade-4 recall go into the summary CSV.
+- **Selection rule (fixed before any run):**
+  1. For each recipe, average the best-epoch val QWK over its 3 seeds.
+  2. Candidates: the recipe with the highest mean val QWK, plus every recipe within 0.01 of it.
+  3. Among the candidates, pick the one with the highest mean val grade-4 recall. If still tied, pick the higher mean val QWK; if still tied, the earlier recipe in the order MSE/off, MSE/on, CORN/off, CORN/on (simplest first).
+  4. The v2 checkpoint is the chosen recipe's run with the **median** val QWK of its 3 seeds (ties: lower seed), so the luckiest seed is not the one tested.
+  5. All 12 runs must finish; a failed run is re-run with the same seed before selecting. The rule is implemented and unit-tested in `dr_grade.grid.select_recipe` and applied by the Kaggle notebook; no hand-picking.
+- Then: **one** APTOS test read of the v2 checkpoint (logged as the second test read; the first was Phase 4) and **one** IDRiD read (all 516 images), each with the decoding above, reported next to v1 (v1's pre-registered numbers and its default-threshold numbers). Nothing is tuned on test or IDRiD. Before these reads, `dr_grade.evaluate` and `dr_grade.external` get CORN support in a separate PR (CI green), including the Phase 4 val check.
+- The demo and the HF model repo stay on v1 until the user decides.
+- Done when (build): this plan section with the selection rule is merged, CORN unit tests pass, the Kaggle notebook runs all 12 runs and writes one summary CSV, CI is green. Done when (results): the grid summary, the selection and the two reads are logged in docs/progress.md and docs/results.md.
 ## Constraints
 - Dev branch + PR to main, CI green before merge
 - Tests use small synthetic images only, no real data in CI
 - Never commit images, checkpoints or credentials
 - No AI co-author lines in commits
-- Test split touched only in Phase 4 (Phase 6 reuses the Phase 4 numbers; it does not read the APTOS test split again)
-- External data (Phase 6) is for evaluation only: nothing is trained or tuned on it
+- Test split touched only in Phase 4 and once more in Phase 7, for the one pre-selected v2 checkpoint (Phase 6 reuses the Phase 4 numbers)
+- External data (Phases 6 and 7) is for evaluation only: nothing is trained or tuned on it
 - Log progress in docs/progress.md; out-of-scope ideas go under "Ideas" there
 ## Out of scope
-Extra training datasets (EyePACS, Messidor-2, IDRiD), ensembles, clinical claims, a mobile app, hyperparameter sweeps. IDRiD as an external test set moved into scope in Phase 6 (2026-12-11); training or tuning on it stays out.
+Extra training datasets (EyePACS, Messidor-2, IDRiD), ensembles (including averaging the Phase 7 seeds), clinical claims, a mobile app, hyperparameter sweeps beyond the Phase 7 2x2. IDRiD as an external test set moved into scope in Phase 6 (2026-12-11); training or tuning on it stays out.
