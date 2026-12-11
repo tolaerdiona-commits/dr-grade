@@ -5,8 +5,10 @@ CC BY 4.0), 516 fundus photos from one eye clinic in Nanded, India, one Kowa cam
 graded on the same 0-4 international scale as APTOS. Read from the Hugging Face mirror
 `amin-nejad/idrid-disease-grading` (parquet, original JPEGs), pinned to a commit.
 
-The model and its rounding thresholds are the published v1 weights (also pinned): no
-retraining, no threshold tuning, and all 516 images are scored (the official IDRiD
+The model is the published v1 weights (also pinned) or any `best.pt` / HF export,
+regression or CORN, decoded as in `dr_grade.heads.make_decoder` (v1: its saved
+thresholds; Phase 7: `decoding="fixed"`). No retraining, no tuning, and all 516 images
+are scored (the official IDRiD
 train/test split only matters for models trained on IDRiD). Metrics and bootstrap CIs
 come from `dr_grade.evaluate.summarize`, as in the Phase 4 APTOS test run.
 """
@@ -24,7 +26,7 @@ import torch
 
 from dr_grade import NUM_CLASSES
 from dr_grade.dataset import cache_images
-from dr_grade.evaluate import _json_safe, _scores, bootstrap_ci, summarize
+from dr_grade.evaluate import _json_safe, _outputs, bootstrap_ci, decode, decoding_info, summarize
 from dr_grade.inference import Predictor
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
 from dr_grade.train import _git_commit
@@ -116,13 +118,13 @@ def within_one_grade(cm) -> float:
     return float(cm[np.abs(i - j) <= 1].sum() / cm.sum())
 
 
-def load_predictor(weights: str | Path) -> Predictor:
+def load_predictor(weights: str | Path, decoding: str = "saved") -> Predictor:
     """The HF export directory (`model.safetensors` + `config.json`) or a `best.pt`."""
     weights = Path(weights)
     return (
-        Predictor.from_pretrained(weights)
+        Predictor.from_pretrained(weights, decoding)
         if weights.is_dir()
-        else Predictor.from_checkpoint(weights)
+        else Predictor.from_checkpoint(weights, decoding)
     )
 
 
@@ -140,8 +142,11 @@ def evaluate_external(
     num_workers: int = 2,
     overwrite: bool = False,
     provenance: dict | None = None,
+    decoding: str = "saved",
 ) -> dict:
-    """Score `labels` (`id_code`, `diagnosis`[, `source_split`]) with the saved thresholds.
+    """Score `labels` (`id_code`, `diagnosis`[, `source_split`]); nothing is tuned.
+
+    `decoding`: see `dr_grade.heads.make_decoder` ("saved" reproduces the v1 run).
 
     Writes `metrics.json` (aggregates only), `confusion_matrix.png` and `predictions.csv`
     to `out_dir` and returns the metrics.
@@ -155,9 +160,9 @@ def evaluate_external(
     out_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    predictor = load_predictor(weights)
+    predictor = load_predictor(weights, decoding)
     model, config = predictor.model.to(device), predictor.config
-    # `_scores` normalises with the timm defaults; they must be the ones the model saw.
+    # `_outputs` normalises with the timm defaults; they must be the ones the model saw.
     for key in ("mean", "std"):
         if not np.allclose(model.pretrained_cfg[key], config[key]):
             raise ValueError(f"model {key} {model.pretrained_cfg[key]} != config {config[key]}")
@@ -166,17 +171,18 @@ def evaluate_external(
         list(labels.id_code), image_dir, cache_dir, predictor.image_size, predictor.ben_graham,
         workers=max(num_workers, 1), ext=image_ext,
     )  # fmt: skip
-    scores = _scores(model, labels, cached, device, batch_size, num_workers)
+    outputs = _outputs(model, labels, cached, device, batch_size, num_workers)
+    scores, y_pred = decode(predictor.head, outputs)
     y_true = labels.diagnosis.to_numpy()
-    y_pred = apply_thresholds(scores, predictor.thresholds)
     labels.assign(score=np.round(scores, 4), pred=y_pred).to_csv(
         out_dir / "predictions.csv", index=False
     )
 
     metrics = {"split": dataset, **summarize(y_true, y_pred, n_boot, seed)}
     metrics["within_one_grade"] = within_one_grade(metrics["confusion_matrix"])
+    metrics["decoding"] = decoding_info(predictor.head, decoding, predictor.loss)
     metrics["thresholds"] = predictor.thresholds
-    # Secondary: default rounding, to show whether the APTOS-val thresholds transfer.
+    # Secondary: the score (CORN: expected grade) rounded at the defaults.
     metrics["qwk_default_thresholds"] = qwk(y_true, apply_thresholds(scores, DEFAULT_THRESHOLDS))
     # Mean score per true grade: shows a calibration shift that QWK alone hides.
     metrics["mean_score_by_grade"] = {
@@ -197,7 +203,7 @@ def evaluate_external(
             }
     metrics["model"] = {
         k: config.get(k) for k in ("model_name", "image_size", "ben_graham", "epoch", "val_qwk")
-    }
+    } | {"loss": predictor.loss}
     metrics["provenance"] = provenance or {}
     metrics["device"] = str(device)
     metrics["git_commit"] = _git_commit()

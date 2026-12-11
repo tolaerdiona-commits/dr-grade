@@ -15,6 +15,7 @@ import argparse
 import json
 
 from dr_grade.evaluate import evaluate_test
+from dr_grade.heads import DECODINGS
 
 
 def main() -> None:
@@ -31,6 +32,11 @@ def main() -> None:
     )  # fmt: skip
     parser.add_argument("--num-workers", type=int, default=2)
     parser.add_argument("--overwrite", action="store_true", help="replace an existing run")
+    parser.add_argument(
+        "--decoding", choices=DECODINGS, default="saved",
+        help="regression: saved thresholds (v1) or fixed 0.5/1.5/2.5/3.5 (Phase 7); "
+        "CORN always uses its count rule",
+    )  # fmt: skip
     args = parser.parse_args()
     metrics = evaluate_test(
         args.checkpoint,
@@ -42,6 +48,7 @@ def main() -> None:
         val_tolerance=args.val_tolerance,
         num_workers=args.num_workers,
         overwrite=args.overwrite,
+        decoding=args.decoding,
     )
     print(json.dumps(metrics, indent=2))
 

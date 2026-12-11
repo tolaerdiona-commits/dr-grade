@@ -1,12 +1,15 @@
-"""Phase 4: evaluate a checkpoint once on the held-out test split.
+"""Evaluate a checkpoint once on the held-out test split (Phase 4; Phase 7 for v2).
 
 Order of operations, so the test split is never spent on a broken pipeline:
 1. Re-predict the val split and check it reproduces the val QWK stored in the
-   checkpoint. If it does not, stop before the test split is read.
-2. Predict the test split and round with the thresholds saved in the checkpoint
-   (tuned on val in Phase 3; never re-tuned here).
+   checkpoint, decoded with the rule training used (regression: 0.5/1.5/2.5/3.5;
+   CORN: its count rule). If it does not, stop before the test split is read.
+2. Predict the test split and decode with `dr_grade.heads.make_decoder`: CORN uses its
+   count rule; a regression head uses the thresholds saved in the checkpoint
+   (`decoding="saved"`, v1's pre-registered choice) or the fixed defaults
+   (`decoding="fixed"`, Phase 7). Nothing is tuned here.
 3. Metrics with percentile-bootstrap 95% CIs, a confusion-matrix plot and Grad-CAM
-   galleries of correct and wrong test cases.
+   galleries of correct and wrong test cases (target: the head's continuous score).
 
 `metrics.json` holds aggregates only. Per-image labels and predictions go to
 `predictions.csv` and `gallery.csv`, which stay in the run's output (never commit
@@ -33,10 +36,10 @@ from dr_grade.config import TrainConfig
 from dr_grade.data import load_split
 from dr_grade.dataset import FundusDataset, cache_images
 from dr_grade.gradcam import default_cam_layer, grad_cam
-from dr_grade.heads import make_head
+from dr_grade.heads import CornHead, make_decoder, make_head
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
 from dr_grade.preprocess import load_image
-from dr_grade.train import _git_commit, build_model, predict
+from dr_grade.train import _git_commit, build_model
 
 REFERABLE_FROM = 2  # referable DR: grade >= 2 (moderate or worse)
 
@@ -166,25 +169,39 @@ def select_cases(pred_df: pd.DataFrame, n_wrong: int = 5, seed: int = 42) -> pd.
 
 
 def load_model(checkpoint: str | Path, device: torch.device) -> tuple[nn.Module, TrainConfig, dict]:
-    """Rebuild the model from a Phase 3 checkpoint (no pretrained download)."""
+    """Rebuild the model from a training checkpoint (no pretrained download)."""
     ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
     cfg = dataclasses.replace(TrainConfig(**ckpt["config"]), pretrained=False)
-    if cfg.loss == "corn":
-        raise NotImplementedError(
-            "CORN checkpoints need the Phase 7 evaluation update (see docs/plan.md)"
-        )
-    model = build_model(cfg)
+    model = build_model(cfg)  # 1 output (regression) or 4 (CORN), from cfg.loss
     model.load_state_dict(ckpt["model"])
     return model.to(device).eval(), cfg, ckpt
 
 
-def _scores(model, df, image_dir, device, batch_size, num_workers) -> np.ndarray:
+@torch.no_grad()
+def _outputs(model, df, image_dir, device, batch_size, num_workers) -> np.ndarray:
+    """Raw model outputs (N, K) for the cached images of `df`, in fp32."""
     mean, std = model.pretrained_cfg["mean"], model.pretrained_cfg["std"]
     ds = FundusDataset(df.id_code, df.diagnosis, image_dir, mean, std)
     loader = DataLoader(ds, batch_size=batch_size, num_workers=num_workers)
+    model.eval()
     # fp32 (no AMP): evaluation runs once, so exact numbers beat a few seconds saved.
-    preds, _, _ = predict(model, loader, device, False, make_head("mse"))
-    return preds
+    outs = [model(x.to(device)).float().cpu() for x, _ in loader]
+    return torch.cat(outs).numpy()
+
+
+def decode(head, outputs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(continuous scores, integer grades) of raw outputs under `head`'s rule."""
+    out = torch.from_numpy(np.asarray(outputs, np.float32))
+    return head.score(out).numpy(), head.grades(out).numpy()
+
+
+def decoding_info(head, mode: str, loss: str) -> dict:
+    """How grades were decoded, for metrics.json."""
+    if isinstance(head, CornHead):
+        rule = "CORN count rule: grade = number of k with P(grade > k) > 0.5"
+    else:
+        rule = f"score rounded at thresholds {[round(t, 4) for t in head.thresholds]}"
+    return {"loss": loss, "mode": mode, "rule": rule}
 
 
 def evaluate_test(
@@ -200,8 +217,13 @@ def evaluate_test(
     batch_size: int = 32,
     num_workers: int = 2,
     overwrite: bool = False,
+    decoding: str = "saved",
 ) -> dict:
-    """Run the one-off test evaluation; write metrics.json, plots and per-image CSVs."""
+    """Run the one-off test evaluation; write metrics.json, plots and per-image CSVs.
+
+    `decoding`: see `dr_grade.heads.make_decoder` ("saved" reproduces v1; Phase 7
+    reports v2 with "fixed"). CORN checkpoints use their count rule either way.
+    """
     from dr_grade.plots import plot_confusion_matrix, plot_gradcam_gallery
 
     data_dir, out_dir = Path(data_dir), Path(out_dir)
@@ -212,7 +234,9 @@ def evaluate_test(
     t_start = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, cfg, ckpt = load_model(checkpoint, device)
-    thresholds = [float(t) for t in ckpt["thresholds"]]
+    decoder = make_decoder(cfg.loss, ckpt.get("thresholds"), decoding)
+    training_head = make_head(cfg.loss)  # the rule ckpt["val_qwk"] was computed with
+    thresholds = getattr(decoder, "thresholds", None)
     labels_csv = data_dir / "train.csv"
 
     def cached(ids):
@@ -223,30 +247,35 @@ def evaluate_test(
 
     # 1. Val check: the pipeline must reproduce the Phase 3 val QWK before test is read.
     val_df = load_split("val", splits_csv, labels_csv)
-    val_scores = _scores(
-        model, val_df, cached(list(val_df.id_code)), device, batch_size, num_workers
-    )
+    val_out = _outputs(model, val_df, cached(list(val_df.id_code)), device, batch_size, num_workers)
     y_val = val_df.diagnosis.to_numpy()
+    tuned = ckpt.get("val_qwk_tuned")
     val_check = {
-        "qwk_default_thresholds": qwk(y_val, apply_thresholds(val_scores, DEFAULT_THRESHOLDS)),
-        "expected_qwk_default": float(ckpt["val_qwk"]),
-        "qwk_saved_thresholds": qwk(y_val, apply_thresholds(val_scores, thresholds)),
-        "expected_qwk_saved": float(ckpt.get("val_qwk_tuned", math.nan)),
+        "qwk_training_decoding": qwk(y_val, decode(training_head, val_out)[1]),
+        "expected_qwk_training": float(ckpt["val_qwk"]),
+        "qwk_reported_decoding": qwk(y_val, decode(decoder, val_out)[1]),
+        # Known only for a regression checkpoint decoded with its saved thresholds.
+        "expected_qwk_reported": (
+            float(tuned)
+            if tuned is not None and decoding == "saved" and not isinstance(decoder, CornHead)
+            else None
+        ),
     }
-    diff = abs(val_check["qwk_default_thresholds"] - val_check["expected_qwk_default"])
+    diff = abs(val_check["qwk_training_decoding"] - val_check["expected_qwk_training"])
     print(f"val check: {json.dumps(val_check)}", flush=True)
     if diff > val_tolerance:
         raise RuntimeError(
-            f"val QWK {val_check['qwk_default_thresholds']:.4f} differs from the checkpoint's "
-            f"{val_check['expected_qwk_default']:.4f} by {diff:.4f} > {val_tolerance}: "
+            f"val QWK {val_check['qwk_training_decoding']:.4f} differs from the checkpoint's "
+            f"{val_check['expected_qwk_training']:.4f} by {diff:.4f} > {val_tolerance}: "
             "eval pipeline does not match training. Test split was not read."
         )
 
-    # 2. Test split, saved thresholds, no re-tuning.
+    # 2. Test split, decoded with the chosen rule, no re-tuning.
     test_df = load_split("test", splits_csv, labels_csv, allow_test=True)
     test_dir = cached(list(test_df.id_code))
-    scores = _scores(model, test_df, test_dir, device, batch_size, num_workers)
-    y_true, y_pred = test_df.diagnosis.to_numpy(), apply_thresholds(scores, thresholds)
+    outputs = _outputs(model, test_df, test_dir, device, batch_size, num_workers)
+    scores, y_pred = decode(decoder, outputs)
+    y_true = test_df.diagnosis.to_numpy()
     pred_df = test_df.assign(score=np.round(scores, 4), pred=y_pred)
     pred_df.to_csv(out_dir / "predictions.csv", index=False)
 
@@ -254,12 +283,15 @@ def evaluate_test(
     metrics = {
         "split": "test",
         **summarize(y_true, y_pred, n_boot, seed),
+        "decoding": decoding_info(decoder, decoding, cfg.loss),
         "thresholds": thresholds,
-        # Secondary: default rounding, to show whether the val-tuned thresholds transfer.
+        # Secondary: the continuous score (CORN: expected grade) rounded at the defaults,
+        # to show how much the decoding rule matters.
         "qwk_default_thresholds": qwk(y_true, apply_thresholds(scores, DEFAULT_THRESHOLDS)),
         "val_check": val_check,
         "checkpoint": {
             "epoch": ckpt.get("epoch"),
+            "loss": cfg.loss,
             "model_name": cfg.model_name,
             "image_size": cfg.image_size,
             "ben_graham": cfg.ben_graham,
@@ -277,7 +309,7 @@ def evaluate_test(
     for id_code in cases.id_code:
         img = load_image(test_dir / f"{id_code}.png")
         x = torch.from_numpy(((img.astype(np.float32) - mean) / std).transpose(2, 0, 1).copy())
-        cam, _ = grad_cam(model, layer, x[None].to(device))
+        cam, _ = grad_cam(model, layer, x[None].to(device), score_fn=decoder.score)
         images.append(img)
         cams.append(cam)
     cases.to_csv(out_dir / "gallery.csv", index=False)

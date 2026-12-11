@@ -26,6 +26,8 @@ from dr_grade import NUM_CLASSES
 from dr_grade.metrics import DEFAULT_THRESHOLDS
 
 LOSSES = ("mse", "smooth_l1", "corn")
+# How an evaluation turns outputs into grades (see `make_decoder`).
+DECODINGS = ("saved", "fixed")
 
 
 # --- CORN -------------------------------------------------------------------------------
@@ -62,12 +64,16 @@ def corn_expected_grade(logits: torch.Tensor) -> torch.Tensor:
 
 
 class RegressionHead:
-    """One output read as the grade; rounded at the fixed default thresholds."""
+    """One output read as the grade; rounded at `thresholds` (default 0.5/1.5/2.5/3.5)."""
 
-    def __init__(self, criterion: nn.Module) -> None:
+    def __init__(self, criterion: nn.Module, thresholds=DEFAULT_THRESHOLDS) -> None:
+        if len(thresholds) != NUM_CLASSES - 1 or list(thresholds) != sorted(thresholds):
+            raise ValueError(f"need {NUM_CLASSES - 1} sorted thresholds, got {thresholds}")
         self.criterion = criterion
         self.num_outputs = 1
-        self._thresholds = torch.tensor(DEFAULT_THRESHOLDS)
+        self.thresholds = [float(t) for t in thresholds]
+        # float64, so a float32 score on a threshold rounds as metrics.apply_thresholds does.
+        self._thresholds = torch.tensor(self.thresholds, dtype=torch.float64)
 
     def loss(self, out: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
         return self.criterion(out.float()[:, 0], y.float())
@@ -78,7 +84,7 @@ class RegressionHead:
     def grades(self, out: torch.Tensor) -> torch.Tensor:
         # right=True gives np.digitize's convention, i.e. metrics.apply_thresholds.
         thresholds = self._thresholds.to(out.device)
-        return torch.bucketize(self.score(out), thresholds, right=True)
+        return torch.bucketize(self.score(out).double(), thresholds, right=True)
 
 
 class CornHead:
@@ -98,12 +104,35 @@ class CornHead:
         return corn_grades(out)
 
 
-def make_head(loss: str) -> RegressionHead | CornHead:
-    """The head for a config's `loss` value."""
+def make_head(loss: str, thresholds=DEFAULT_THRESHOLDS) -> RegressionHead | CornHead:
+    """The head for a config's `loss` value (`thresholds` only apply to regression)."""
     if loss == "mse":
-        return RegressionHead(nn.MSELoss())
+        return RegressionHead(nn.MSELoss(), thresholds)
     if loss == "smooth_l1":
-        return RegressionHead(nn.SmoothL1Loss())
+        return RegressionHead(nn.SmoothL1Loss(), thresholds)
     if loss == "corn":
         return CornHead()
     raise ValueError(f"loss must be one of {LOSSES}, got {loss!r}")
+
+
+def make_decoder(
+    loss: str, saved_thresholds=None, decoding: str = "saved"
+) -> RegressionHead | CornHead:
+    """The head an evaluation decodes with, from a checkpoint's loss and thresholds.
+
+    - CORN: always its count rule, the rule training selected epochs with (CORN
+      checkpoints store no thresholds).
+    - Regression, `decoding="saved"`: the thresholds stored with the weights (val-tuned
+      in Phase 3; v1's pre-registered decoding, the default so v1 numbers reproduce).
+    - Regression, `decoding="fixed"`: 0.5 / 1.5 / 2.5 / 3.5, the rule training selected
+      epochs with and the one Phase 7 reports v2 with (docs/plan.md).
+    """
+    if decoding not in DECODINGS:
+        raise ValueError(f"decoding must be one of {DECODINGS}, got {decoding!r}")
+    if loss == "corn":
+        return make_head(loss)
+    if decoding == "fixed":
+        return make_head(loss, DEFAULT_THRESHOLDS)
+    if saved_thresholds is None:
+        raise ValueError("regression weights without saved thresholds: use decoding='fixed'")
+    return make_head(loss, saved_thresholds)
