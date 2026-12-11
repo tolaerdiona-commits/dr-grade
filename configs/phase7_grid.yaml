@@ -1,0 +1,10 @@
+# Phase 7: v2 2x2 on APTOS val (see docs/plan.md for the selection rule).
+# Run: uv run python scripts/train_grid.py --grid configs/phase7_grid.yaml --data-dir <dir>
+# 4 recipes x 3 seeds = 12 runs. Level order = grid order, used only as the last
+# tie-break (simplest first): mse/off, mse/on, corn/off, corn/on.
+base: baseline.yaml  # relative to this file; every other setting comes from it
+factors:
+  loss: [mse, corn]
+  ben_graham: [false, true]
+seeds: [42, 43, 44]
+overrides: {}

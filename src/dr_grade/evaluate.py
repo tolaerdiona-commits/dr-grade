@@ -33,6 +33,7 @@ from dr_grade.config import TrainConfig
 from dr_grade.data import load_split
 from dr_grade.dataset import FundusDataset, cache_images
 from dr_grade.gradcam import default_cam_layer, grad_cam
+from dr_grade.heads import make_head
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
 from dr_grade.preprocess import load_image
 from dr_grade.train import _git_commit, build_model, predict
@@ -168,6 +169,10 @@ def load_model(checkpoint: str | Path, device: torch.device) -> tuple[nn.Module,
     """Rebuild the model from a Phase 3 checkpoint (no pretrained download)."""
     ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
     cfg = dataclasses.replace(TrainConfig(**ckpt["config"]), pretrained=False)
+    if cfg.loss == "corn":
+        raise NotImplementedError(
+            "CORN checkpoints need the Phase 7 evaluation update (see docs/plan.md)"
+        )
     model = build_model(cfg)
     model.load_state_dict(ckpt["model"])
     return model.to(device).eval(), cfg, ckpt
@@ -178,7 +183,7 @@ def _scores(model, df, image_dir, device, batch_size, num_workers) -> np.ndarray
     ds = FundusDataset(df.id_code, df.diagnosis, image_dir, mean, std)
     loader = DataLoader(ds, batch_size=batch_size, num_workers=num_workers)
     # fp32 (no AMP): evaluation runs once, so exact numbers beat a few seconds saved.
-    preds, _ = predict(model, loader, device, False, nn.MSELoss())
+    preds, _, _ = predict(model, loader, device, False, make_head("mse"))
     return preds
 
 

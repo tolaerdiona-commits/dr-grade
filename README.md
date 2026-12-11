@@ -115,6 +115,7 @@ EfficientNet-B0 (timm, ImageNet weights), 1-output regression head, MSE loss, Ad
 
 - **Kaggle (GPU):** [notebooks/train_kaggle.ipynb](notebooks/train_kaggle.ipynb) with the APTOS data attached, GPU and internet on, Run All.
 - **Local:** `uv run python scripts/train.py --data-dir data/raw --out-dir checkpoints/baseline` (override with `--set epochs=5 batch_size=8`).
+- **Phase 7 grid (v2 candidates, in progress):** MSE vs CORN ordinal head x Ben Graham off/on, 3 seeds each, selected on val by a rule fixed in advance ([docs/plan.md](docs/plan.md)). Kaggle: [notebooks/train_grid_kaggle.ipynb](notebooks/train_grid_kaggle.ipynb); local: `uv run python scripts/train_grid.py --data-dir data/raw`. The demo stays on v1.
 
 ### Evaluation
 

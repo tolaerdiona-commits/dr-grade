@@ -120,6 +120,19 @@
   - Code committed before the final run, so `git_commit` in the metrics names the exact code (96af0b5).
 - Follow-up (2026-12-11): HF model card (`hf/model/README.md`) updated with the IDRiD results, an IDRiD model-index entry and a revised limitation. Only README.md was uploaded (HF commit 3ba0037): weights, ONNX and config.json unchanged. The pinned revision 1d9c396 used by `dr_grade.external` still resolves to the same weights.
 
+## Phase 7: v2 model (2x2 on APTOS val) - build done 2026-12-11, runs pending
+- Plan first: Phase 7 and its selection rule were written into docs/plan.md and committed (ec71792) before any code or run.
+- Built: `dr_grade.heads` (regression head and CORN head: loss, cumulative probabilities, count-rule decoding, expected-grade score), `loss: corn` in the config, `train.py` on the head interface (val QWK with the head's fixed decoding, val grade-4 recall per epoch in `log.csv`, per-class val recall + time + GPU in `summary.json`; thresholds tuned only for regression heads), `dr_grade.grid` (grid file, resumable 12-run loop, `grid_summary.csv` / `recipes.csv` / `selection.json`, `select_recipe` = the plan's rule), `configs/phase7_grid.yaml`, `scripts/train_grid.py`, `notebooks/train_grid_kaggle.ipynb`. `parse_overrides` moved to `dr_grade.config` (used by both training scripts). 86 tests pass locally (synthetic images only), incl. 8 CORN tests and 9 grid tests.
+- Done when (build): plan merged, CORN tests pass, CI green. Grid runs, selection and the two reads come next.
+- Kaggle GPU estimate: about 2-2.5 h for all 12 runs in one session. v1 took ~37 s per epoch (47 s for epoch 1), about 9.5 min per 15-epoch run, so 12 runs is about 1.9 h. On top of that come two one-off image caches (Ben Graham off and on, roughly 5-10 min each; v1's cache time was not logged) and per-run start-up. The CORN head (4 outputs instead of 1) adds no measurable cost. The GPU model behind v1's 37 s was not logged; `summary.json` now records it.
+- Decisions:
+  - Own CORN implementation (about 30 lines, unit-tested against an independent loop version of `coral-pytorch`'s loss) instead of the package, whose last release is 1.4.0 from July 2022. Reference: Shi, Cao & Raschka 2023, Pattern Anal. Appl. 26:941-955.
+  - Fixed decoding per head and no threshold tuning for v2 (MSE: 0.5/1.5/2.5/3.5; CORN: grade = number of P(grade > k) > 0.5). Phase 4 showed the val-tuned thresholds added nothing on test. Rounding CORN's expected grade at fixed thresholds was rejected: it pulls extreme predictions to the middle. For example, P(grade > k) = 0.95 / 0.90 / 0.80 / 0.55 gives an expected grade of 3.2 (rounded: grade 3), while the count rule gives grade 4. That is the very grade-4 problem being fixed.
+  - Test checkpoint = the median-val-QWK seed of the chosen recipe, not the best seed, so the test read is not of the luckiest run.
+  - Grid factors win over overrides; an override that names a factor or the seed is an error rather than silently ignored (bug caught by a test: duplicate keys crashed the merge).
+  - The Phase 4 evaluation path refuses CORN checkpoints (`NotImplementedError`) until the Phase 7 evaluation update, so a v2 checkpoint cannot be scored with the wrong decoding by accident.
+  - Resumable grid: finished runs (with `summary.json`) are skipped, and `grid_summary.csv` is rewritten after every run. Kaggle resets `/kaggle/working` between sessions, so the notebook can copy a previous version's output back in (`RESUME_FROM`).
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.

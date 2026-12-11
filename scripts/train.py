@@ -8,20 +8,8 @@ from __future__ import annotations
 
 import argparse
 
-import yaml
-
-from dr_grade.config import load_config
+from dr_grade.config import load_config, parse_overrides
 from dr_grade.train import train
-
-
-def parse_overrides(items: list[str]) -> dict:
-    overrides = {}
-    for item in items:
-        key, sep, value = item.partition("=")
-        if not sep:
-            raise SystemExit(f"--set expects key=value, got {item!r}")
-        overrides[key] = yaml.safe_load(value)
-    return overrides
 
 
 def main() -> None:

@@ -1,8 +1,10 @@
-"""Fine-tune a timm backbone with a single-output regression head.
+"""Fine-tune a timm backbone with a regression (v1) or CORN ordinal (Phase 7) head.
 
 Uses the train and val splits only. The best epoch is picked by val QWK with the
-default thresholds (0.5, 1.5, 2.5, 3.5); after training, the rounding thresholds are
-tuned on the best epoch's val predictions and stored in the checkpoint.
+head's fixed decoding (regression: thresholds 0.5, 1.5, 2.5, 3.5; CORN: its count
+rule, see `dr_grade.heads`). For a regression head, the rounding thresholds are then
+tuned on the best epoch's val predictions and stored in the checkpoint (v1 used them;
+Phase 7 does not).
 """
 
 from __future__ import annotations
@@ -24,9 +26,10 @@ from torch.utils.data import DataLoader
 from dr_grade.config import TrainConfig
 from dr_grade.data import load_split
 from dr_grade.dataset import FundusDataset, cache_images
-from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, optimize_thresholds, qwk
+from dr_grade.heads import RegressionHead, make_head
+from dr_grade.metrics import DEFAULT_THRESHOLDS, optimize_thresholds, per_class_recall, qwk
 
-LOG_FIELDS = ("epoch", "lr", "train_loss", "val_loss", "val_qwk", "seconds")
+LOG_FIELDS = ("epoch", "lr", "train_loss", "val_loss", "val_qwk", "val_recall_4", "seconds")
 
 
 def seed_everything(seed: int) -> None:
@@ -37,8 +40,12 @@ def seed_everything(seed: int) -> None:
 
 
 def build_model(cfg: TrainConfig) -> nn.Module:
+    """Backbone with as many outputs as the config's head needs (1, or 4 for CORN)."""
     return timm.create_model(
-        cfg.model_name, pretrained=cfg.pretrained, num_classes=1, drop_rate=cfg.drop_rate
+        cfg.model_name,
+        pretrained=cfg.pretrained,
+        num_classes=make_head(cfg.loss).num_outputs,
+        drop_rate=cfg.drop_rate,
     )
 
 
@@ -55,18 +62,20 @@ def warmup_cosine(optimizer, warmup_steps: int, total_steps: int):
 
 
 @torch.no_grad()
-def predict(model, loader, device, use_amp: bool, loss_fn) -> tuple[np.ndarray, float]:
-    """Return continuous predictions and the mean loss over `loader`."""
+def predict(model, loader, device, use_amp: bool, head) -> tuple[np.ndarray, np.ndarray, float]:
+    """Return continuous scores, decoded grades and the mean loss over `loader`."""
     model.eval()
-    preds, total, count = [], 0.0, 0
+    scores, grades, total, count = [], [], 0.0, 0
     for x, y in loader:
         x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
         with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
-            out = model(x).squeeze(1).float()
-        total += loss_fn(out, y).item() * len(y)
+            out = model(x)
+        out = out.float()
+        total += head.loss(out, y).item() * len(y)
         count += len(y)
-        preds.append(out.cpu().numpy())
-    return np.concatenate(preds), total / max(count, 1)
+        scores.append(head.score(out).cpu().numpy())
+        grades.append(head.grades(out).cpu().numpy())
+    return np.concatenate(scores), np.concatenate(grades), total / max(count, 1)
 
 
 def _git_commit() -> str | None:
@@ -92,6 +101,7 @@ def train(
     """
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
     seed_everything(cfg.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = cfg.amp and device.type == "cuda"
@@ -148,7 +158,7 @@ def train(
         optimizer, min(round(cfg.warmup_epochs * steps_per_epoch), total_steps), total_steps
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
-    loss_fn = nn.MSELoss() if cfg.loss == "mse" else nn.SmoothL1Loss()
+    head = make_head(cfg.loss)
 
     (out_dir / "config.json").write_text(json.dumps(cfg.to_dict(), indent=2))
     log_path, ckpt_path = out_dir / "log.csv", out_dir / "best.pt"
@@ -166,8 +176,8 @@ def train(
                     break
                 x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
                 with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
-                    out = model(x).squeeze(1)
-                loss = loss_fn(out.float(), y)
+                    out = model(x)
+                loss = head.loss(out.float(), y)
                 optimizer.zero_grad(set_to_none=True)
                 scaler.scale(loss).backward()
                 scaler.step(optimizer)
@@ -176,14 +186,16 @@ def train(
                 total += loss.item() * len(y)
                 count += len(y)
 
-            val_preds, val_loss = predict(model, val_loader, device, use_amp, loss_fn)
-            val_qwk = qwk(y_val, apply_thresholds(val_preds))
+            val_scores, val_grades, val_loss = predict(model, val_loader, device, use_amp, head)
+            val_qwk = qwk(y_val, val_grades)
+            val_recall = per_class_recall(y_val, val_grades)
             row = {
                 "epoch": epoch,
                 "lr": f"{optimizer.param_groups[0]['lr']:.3e}",
                 "train_loss": f"{total / max(count, 1):.4f}",
                 "val_loss": f"{val_loss:.4f}",
                 "val_qwk": f"{val_qwk:.4f}",
+                "val_recall_4": "" if val_recall[4] is None else f"{val_recall[4]:.4f}",
                 "seconds": f"{time.time() - t0:.0f}",
             }
             writer.writerow(row)
@@ -191,33 +203,52 @@ def train(
             print(" ".join(f"{k}={v}" for k, v in row.items()), flush=True)
 
             if val_qwk > best["val_qwk"]:
-                best = {"val_qwk": val_qwk, "epoch": epoch, "preds": val_preds}
+                best = {
+                    "val_qwk": val_qwk,
+                    "epoch": epoch,
+                    "scores": val_scores,
+                    "recall": val_recall,
+                }
                 torch.save(
                     {
                         "model": model.state_dict(),
                         "config": cfg.to_dict(),
                         "epoch": epoch,
                         "val_qwk": val_qwk,
-                        "thresholds": list(DEFAULT_THRESHOLDS),
+                        "val_recall": val_recall,
+                        # Regression: default thresholds until tuned below. CORN: none
+                        # (it decodes with its own rule).
+                        "thresholds": (
+                            list(DEFAULT_THRESHOLDS) if isinstance(head, RegressionHead) else None
+                        ),
                     },
                     ckpt_path,
                 )
 
-    # Tune rounding thresholds on val predictions of the best epoch (never on test).
-    thresholds, val_qwk_tuned = optimize_thresholds(best["preds"], y_val)
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-    ckpt["thresholds"] = thresholds
-    ckpt["val_qwk_tuned"] = val_qwk_tuned
-    torch.save(ckpt, ckpt_path)
+    # Regression head: tune rounding thresholds on the best epoch's val scores (never on
+    # test). Stored for reference; Phase 7 selects and reports with the fixed decoding.
+    thresholds, val_qwk_tuned = None, None
+    if isinstance(head, RegressionHead):
+        thresholds, val_qwk_tuned = optimize_thresholds(best["scores"], y_val)
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        ckpt["thresholds"] = thresholds
+        ckpt["val_qwk_tuned"] = val_qwk_tuned
+        torch.save(ckpt, ckpt_path)
 
     summary = {
         "best_epoch": best["epoch"],
         "best_val_qwk": round(best["val_qwk"], 4),
-        "val_qwk_tuned": round(val_qwk_tuned, 4),
-        "thresholds": [round(t, 3) for t in thresholds],
+        "best_val_recall": [None if r is None else round(r, 4) for r in best["recall"]],
+        "val_qwk_tuned": None if val_qwk_tuned is None else round(val_qwk_tuned, 4),
+        "thresholds": None if thresholds is None else [round(t, 3) for t in thresholds],
+        "loss": cfg.loss,
+        "ben_graham": cfg.ben_graham,
+        "seed": cfg.seed,
         "n_train": len(train_df),
         "n_val": len(val_df),
         "device": str(device),
+        "gpu": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
+        "seconds": round(time.time() - t_start, 1),
         "git_commit": _git_commit(),
         "checkpoint": str(ckpt_path),
     }
