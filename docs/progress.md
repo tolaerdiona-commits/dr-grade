@@ -118,6 +118,7 @@
   - `metrics_idrid.json` holds aggregates only and the confusion matrix is built from counts, so both are committed. `predictions.csv` stays in `outputs/`, as in Phase 4. IDRiD images live in `data/external/` (gitignored); tests use synthetic JPEGs only.
   - pyarrow (to read the parquet) goes in the `data` dependency group, so CI does not install it.
   - Code committed before the final run, so `git_commit` in the metrics names the exact code (96af0b5).
+- Follow-up (2026-12-11): HF model card (`hf/model/README.md`) updated with the IDRiD results, an IDRiD model-index entry and a revised limitation. Only README.md was uploaded (HF commit 3ba0037): weights, ONNX and config.json unchanged. The pinned revision 1d9c396 used by `dr_grade.external` still resolves to the same weights.
 
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
