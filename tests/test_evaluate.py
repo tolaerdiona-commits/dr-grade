@@ -145,7 +145,8 @@ def test_evaluate_test_end_to_end(fake_data, checkpoint, tmp_path):
     assert metrics["split"] == "test" and metrics["n"] == 10
     ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
     assert metrics["thresholds"] == pytest.approx(ckpt["thresholds"])  # saved, not re-tuned
-    assert metrics["val_check"]["qwk_default_thresholds"] == pytest.approx(ckpt["val_qwk"])
+    assert metrics["val_check"]["qwk_training_decoding"] == pytest.approx(ckpt["val_qwk"])
+    assert metrics["decoding"]["mode"] == "saved" and metrics["checkpoint"]["loss"] == "mse"
     assert np.asarray(metrics["confusion_matrix"]).sum() == 10
     assert json.loads((out / "metrics.json").read_text()) == metrics
     assert len(pd.read_csv(out / "predictions.csv")) == 10

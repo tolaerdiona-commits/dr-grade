@@ -1,12 +1,13 @@
-"""External validation of the v1 model on IDRiD disease grading (all 516 images).
+"""External validation on IDRiD disease grading (all 516 images); v1 weights by default.
 
     uv sync --group data      # pyarrow, to read the parquet files
     uv run python scripts/evaluate_idrid.py --out-dir outputs/eval_idrid
 
 Downloads the pinned IDRiD mirror (HF `amin-nejad/idrid-disease-grading`, CC BY 4.0,
 original: Porwal et al., IEEE Dataport 2018, doi:10.21227/H25W98) and the pinned v1
-weights, writes the JPEGs to DATA_DIR/images and scores them with the saved thresholds.
-Nothing is trained or tuned. Writes to OUT: metrics.json (aggregates only),
+weights (or --weights: a best.pt or HF export, regression or CORN), writes the JPEGs to
+DATA_DIR/images and scores them (--decoding, see dr_grade.heads.make_decoder). Nothing
+is trained or tuned. Writes to OUT: metrics.json (aggregates only),
 confusion_matrix.png, predictions.csv. IDRiD images stay out of git (data/ is ignored).
 """
 
@@ -28,6 +29,7 @@ from dr_grade.external import (
     read_idrid_parquet,
     write_images,
 )
+from dr_grade.heads import DECODINGS
 
 
 def main() -> None:
@@ -42,6 +44,11 @@ def main() -> None:
     parser.add_argument("--n-boot", type=int, default=2000, help="bootstrap resamples")
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--overwrite", action="store_true", help="replace an existing run")
+    parser.add_argument(
+        "--decoding", choices=DECODINGS, default="saved",
+        help="regression: saved thresholds (v1) or fixed 0.5/1.5/2.5/3.5 (Phase 7); "
+        "CORN always uses its count rule",
+    )  # fmt: skip
     args = parser.parse_args()
 
     snapshot = download_idrid(args.data_dir / "hf")
@@ -67,6 +74,7 @@ def main() -> None:
         num_workers=args.num_workers,
         overwrite=args.overwrite,
         provenance=provenance,
+        decoding=args.decoding,
     )
     print(json.dumps(metrics, indent=2))
 
