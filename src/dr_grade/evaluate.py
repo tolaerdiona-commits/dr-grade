@@ -36,7 +36,7 @@ from dr_grade.config import TrainConfig
 from dr_grade.data import load_split
 from dr_grade.dataset import FundusDataset, cache_images
 from dr_grade.gradcam import default_cam_layer, grad_cam
-from dr_grade.heads import CornHead, make_decoder, make_head
+from dr_grade.heads import CornHead, make_decoder, make_head, resolve_decoding
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
 from dr_grade.preprocess import load_image
 from dr_grade.train import _git_commit, build_model
@@ -217,12 +217,14 @@ def evaluate_test(
     batch_size: int = 32,
     num_workers: int = 2,
     overwrite: bool = False,
-    decoding: str = "saved",
+    decoding: str | None = None,
 ) -> dict:
     """Run the one-off test evaluation; write metrics.json, plots and per-image CSVs.
 
-    `decoding`: see `dr_grade.heads.make_decoder` ("saved" reproduces v1; Phase 7
-    reports v2 with "fixed"). CORN checkpoints use their count rule either way.
+    `decoding`: None (default) uses the rule registered in the checkpoint ("fixed" for
+    Phase 7 checkpoints; "saved" for v1, which has none); an explicit value that
+    contradicts it is refused (`dr_grade.heads.resolve_decoding`). CORN checkpoints use
+    their count rule either way.
     """
     from dr_grade.plots import plot_confusion_matrix, plot_gradcam_gallery
 
@@ -234,6 +236,7 @@ def evaluate_test(
     t_start = time.time()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, cfg, ckpt = load_model(checkpoint, device)
+    decoding = resolve_decoding(ckpt.get("decoding"), decoding)  # before any data is read
     decoder = make_decoder(cfg.loss, ckpt.get("thresholds"), decoding)
     training_head = make_head(cfg.loss)  # the rule ckpt["val_qwk"] was computed with
     thresholds = getattr(decoder, "thresholds", None)

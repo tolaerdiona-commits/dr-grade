@@ -26,7 +26,7 @@ from torch.utils.data import DataLoader
 from dr_grade.config import TrainConfig
 from dr_grade.data import load_split
 from dr_grade.dataset import FundusDataset, cache_images
-from dr_grade.heads import RegressionHead, make_head
+from dr_grade.heads import REGISTERED_DECODING, RegressionHead, make_head
 from dr_grade.metrics import DEFAULT_THRESHOLDS, optimize_thresholds, per_class_recall, qwk
 
 LOG_FIELDS = ("epoch", "lr", "train_loss", "val_loss", "val_qwk", "val_recall_4", "seconds")
@@ -216,6 +216,9 @@ def train(
                         "epoch": epoch,
                         "val_qwk": val_qwk,
                         "val_recall": val_recall,
+                        # How evaluations must decode these weights (Phase 7 rule):
+                        # regression at 0.5/1.5/2.5/3.5, not the val-tuned thresholds.
+                        "decoding": REGISTERED_DECODING,
                         # Regression: default thresholds until tuned below. CORN: none
                         # (it decodes with its own rule).
                         "thresholds": (
@@ -242,6 +245,7 @@ def train(
         "val_qwk_tuned": None if val_qwk_tuned is None else round(val_qwk_tuned, 4),
         "thresholds": None if thresholds is None else [round(t, 3) for t in thresholds],
         "loss": cfg.loss,
+        "decoding": REGISTERED_DECODING,
         "ben_graham": cfg.ben_graham,
         "seed": cfg.seed,
         "n_train": len(train_df),

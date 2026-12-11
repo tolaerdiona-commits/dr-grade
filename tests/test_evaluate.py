@@ -138,6 +138,11 @@ def checkpoint(fake_data, tmp_path):
 
 
 def test_evaluate_test_end_to_end(fake_data, checkpoint, tmp_path):
+    # The Phase 4 (v1) path: a checkpoint without a registered decoding uses its saved
+    # thresholds. Phase 7 checkpoints are covered in test_eval_corn.py.
+    ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    ckpt.pop("decoding")
+    torch.save(ckpt, checkpoint)
     out = tmp_path / "eval"
     kw = {"splits_csv": fake_data / "splits.csv", "n_boot": 50, "num_workers": 0}
     metrics = evaluate_test(checkpoint, fake_data, out, tmp_path / "cache", **kw)

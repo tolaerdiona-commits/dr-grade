@@ -28,6 +28,10 @@ from dr_grade.metrics import DEFAULT_THRESHOLDS
 LOSSES = ("mse", "smooth_l1", "corn")
 # How an evaluation turns outputs into grades (see `make_decoder`).
 DECODINGS = ("saved", "fixed")
+# Written into every checkpoint trained from Phase 7 on (`ckpt["decoding"]`, carried into
+# the HF export's config.json): the rule the checkpoint is reported with, fixed in
+# docs/plan.md before any run. Weights without it (v1) are reported with "saved".
+REGISTERED_DECODING = "fixed"
 
 
 # --- CORN -------------------------------------------------------------------------------
@@ -113,6 +117,27 @@ def make_head(loss: str, thresholds=DEFAULT_THRESHOLDS) -> RegressionHead | Corn
     if loss == "corn":
         return CornHead()
     raise ValueError(f"loss must be one of {LOSSES}, got {loss!r}")
+
+
+def resolve_decoding(registered: str | None, requested: str | None = None) -> str:
+    """The decoding an evaluation must use, given the weights' registered rule.
+
+    - Nothing requested: the registered rule (Phase 7 checkpoints: "fixed"), else
+      "saved" (v1, whose pre-registered decoding was its val-tuned thresholds).
+    - A request that contradicts a registered rule is an error, so a Phase 7 checkpoint
+      cannot be reported with val-tuned thresholds by mistake.
+    """
+    for name, value in (("registered", registered), ("requested", requested)):
+        if value is not None and value not in DECODINGS:
+            raise ValueError(f"{name} decoding must be one of {DECODINGS}, got {value!r}")
+    if requested is None:
+        return registered or "saved"
+    if registered is not None and requested != registered:
+        raise ValueError(
+            f"these weights are registered for decoding={registered!r} (docs/plan.md); "
+            f"refusing decoding={requested!r}"
+        )
+    return requested
 
 
 def make_decoder(
