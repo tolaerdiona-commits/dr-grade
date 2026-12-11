@@ -9,6 +9,7 @@ checkpoints/
 kaggle.json
 .env
 .env.*
+*.env
 !.env.example
 
 # Images (tests use synthetic images generated at runtime)

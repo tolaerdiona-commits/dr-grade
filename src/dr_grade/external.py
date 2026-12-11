@@ -26,8 +26,16 @@ import torch
 
 from dr_grade import NUM_CLASSES
 from dr_grade.dataset import cache_images
-from dr_grade.evaluate import _json_safe, _outputs, bootstrap_ci, decode, decoding_info, summarize
-from dr_grade.inference import Predictor
+from dr_grade.evaluate import (
+    _json_safe,
+    _outputs,
+    bootstrap_ci,
+    decode,
+    decoding_info,
+    file_sha256,
+    summarize,
+)
+from dr_grade.inference import WEIGHTS_FILE, Predictor
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds, qwk
 from dr_grade.train import _git_commit
 
@@ -206,6 +214,8 @@ def evaluate_external(
     metrics["model"] = {
         k: config.get(k) for k in ("model_name", "image_size", "ben_graham", "epoch", "val_qwk")
     } | {"loss": predictor.loss}
+    weights_file = Path(weights) / WEIGHTS_FILE if Path(weights).is_dir() else Path(weights)
+    metrics["model"]["sha256"] = file_sha256(weights_file)
     metrics["provenance"] = provenance or {}
     metrics["device"] = str(device)
     metrics["git_commit"] = _git_commit()

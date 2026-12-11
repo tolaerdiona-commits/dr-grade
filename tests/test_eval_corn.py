@@ -2,6 +2,7 @@
 the external (IDRiD) pipeline. Synthetic images and tiny random-init models only.
 """
 
+import hashlib
 import json
 
 import cv2
@@ -310,11 +311,27 @@ def test_evaluate_external_phase7_mse_defaults_to_fixed(fake_data, tmp_path):
         n_boot=20, num_workers=0,
     )  # fmt: skip
     assert m["decoding"]["mode"] == "fixed" and m["thresholds"] == list(DEFAULT_THRESHOLDS)
+    assert m["model"]["sha256"] == hashlib.sha256(ckpt_path.read_bytes()).hexdigest()
     with pytest.raises(ValueError, match="registered"):
         evaluate_external(
             ckpt_path, labels, tmp_path / "images", tmp_path / "out2", tmp_path / "ext_cache",
             n_boot=20, num_workers=0, decoding="saved",
         )  # fmt: skip
+
+
+def test_grid_era_corn_checkpoint_with_explicit_fixed(fake_data, tmp_path):
+    """The Phase 7 grid ran before checkpoints recorded a decoding: no "decoding" key.
+    The one-time reads pass --decoding fixed; CORN still uses its count rule."""
+    ckpt_path = tiny_train(fake_data, tmp_path, "corn")
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    ckpt.pop("decoding")
+    torch.save(ckpt, ckpt_path)
+    m = evaluate_test(
+        ckpt_path, fake_data, tmp_path / "eval", tmp_path / "cache",
+        splits_csv=fake_data / "splits.csv", n_boot=20, num_workers=0, decoding="fixed",
+    )  # fmt: skip
+    assert m["decoding"]["mode"] == "fixed" and "CORN count rule" in m["decoding"]["rule"]
+    assert m["val_check"]["qwk_training_decoding"] == pytest.approx(ckpt["val_qwk"], abs=1e-9)
 
 
 def test_evaluate_external_corn_matches_predictor(corn_checkpoint, tmp_path):
