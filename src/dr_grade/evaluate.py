@@ -19,6 +19,7 @@ them: the competition rules forbid redistributing the data).
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import math
 import time
@@ -129,6 +130,15 @@ def summarize(y_true, y_pred, n_boot: int = 2000, seed: int = 42) -> dict:
         "confusion_matrix": cm.tolist(),
         "bootstrap": {"n_resamples": n_boot, "seed": seed, "method": "percentile"},
     }
+
+
+def file_sha256(path: str | Path) -> str:
+    """Hex SHA-256 of a file, to tie a metrics file to the exact weights it scored."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _json_safe(obj):
@@ -293,6 +303,7 @@ def evaluate_test(
         "qwk_default_thresholds": qwk(y_true, apply_thresholds(scores, DEFAULT_THRESHOLDS)),
         "val_check": val_check,
         "checkpoint": {
+            "sha256": file_sha256(checkpoint),
             "epoch": ckpt.get("epoch"),
             "loss": cfg.loss,
             "model_name": cfg.model_name,

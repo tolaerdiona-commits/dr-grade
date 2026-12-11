@@ -132,6 +132,22 @@ The two sets have different grade mixes. Referable DR is 62.6% of IDRiD and 40.5
 - Closing the gap needs data from the new setting: for example, recalibrate the score or pick an operating point on part of IDRiD and report on the rest, or train on several datasets. Both would tune on IDRiD, which this check rules out; they are listed under Ideas in [progress.md](progress.md).
 - **Limits of this check:** one grade per image (the data paper does not say how many experts graded); 25 mild images, so grade-1 recall has a CI of 13.6-52.0%; and the pipeline check rests on 3 photos rather than the 550-image val check of Phase 4.
 
+## Phase 7: v2 candidates (validation only)
+
+The 2x2 from [plan.md](plan.md) (Phase 7) tested two candidate fixes for v1's weak grade 4 and its under-grading on IDRiD: loss {MSE, CORN ordinal} × Ben Graham {off, on}, 3 seeds each, everything else as v1. All numbers below are on the **val** split (550 images), which also chose each run's best epoch, so they are optimistic. Summaries: [phase7/](phase7/).
+
+| Recipe | Val QWK, mean ± SD over 3 seeds | Val recall, grade 4 | Val recall, grade 3 |
+|---|---:|---:|---:|
+| MSE, Ben Graham off (v1 recipe) | 0.877 ± 0.008 | 22% | 64% |
+| MSE, Ben Graham on | 0.860 ± 0.006 | 17% | 41% |
+| **CORN, Ben Graham off (selected)** | **0.913 ± 0.006** | **48%** | 51% |
+| CORN, Ben Graham on | 0.910 ± 0.007 | 31% | 66% |
+
+- **CORN beats MSE** on val by 0.035 QWK, about 5 seed SDs, and roughly doubles grade-4 recall. **Ben Graham** hurts MSE and makes no real difference for CORN.
+- **The selection rule picked CORN with Ben Graham off.** The rule was fixed before any run: highest mean val QWK; recipes within 0.01 count as tied and grade-4 recall decides. Both CORN recipes tied on QWK, and grade-4 recall chose Ben Graham off. The checkpoint that gets the reads is its median-QWK seed, `corn_bgoff_s44` (epoch 8, val QWK 0.915).
+- **Reproducibility check:** the MSE / Ben Graham off / seed 42 run reproduced v1's val numbers exactly (epoch 12, val QWK 0.878).
+- **Still to come:** `corn_bgoff_s44` is read once on the APTOS test split (the project's second test read) and once on IDRiD, with nothing tuned. Those results will be added here next to v1's.
+
 ## Limitations
 
 - **No patient ids.** APTOS has one row per image and no patient id, so the two eyes of one patient (and repeat photos) can sit in different splits. The model may have seen the fellow eye of a test image during training, so test scores are likely somewhat optimistic.

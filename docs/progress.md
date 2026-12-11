@@ -153,6 +153,32 @@
   - Tests: resolver rules; training registers the rule (MSE and CORN); a Phase 7 MSE checkpoint whose saved thresholds differ from the defaults is reported with 0.5/1.5/2.5/3.5 by default in `evaluate_test`, `Predictor` (including the HF round trip) and `evaluate_external`; `saved` is refused before any test image is cached. The Phase 4 end-to-end test now uses a v1-style checkpoint (no registered rule). 102 tests pass locally; no APTOS test or IDRiD data was read.
 - Next: the Kaggle grid (notebooks/train_grid_kaggle.ipynb), then the one APTOS test read and the one IDRiD read (`scripts/evaluate_idrid.py --weights <v2 best.pt>`) of the selected checkpoint; both pick up the fixed rule from the checkpoint.
 
+### Phase 7: grid results (val only) - 2026-12-11
+- Run: Kaggle grid notebook at commit 35c6bde (merge of PR #12), Tesla T4, all 12 runs finished. 6,919 s of training (1.92 h): ~548 s per run, ~720 s for the first run of each Ben Graham setting (image cache included). The estimate was 2-2.5 h. Summaries (val only, no per-image data) are committed in `docs/phase7/`: `grid_summary.csv`, `recipes.csv`, `selection.json`.
+- Recipes (3 seeds each; best-epoch val QWK mean ± SD; mean val recall for grades 4 and 3; mean best epoch):
+
+  | Recipe | Val QWK | Recall 4 | Recall 3 | Best epoch |
+  |---|---:|---:|---:|---:|
+  | MSE, Ben Graham off (v1 recipe) | 0.8774 ± 0.0077 | 0.220 | 0.644 | 12.0 |
+  | MSE, Ben Graham on | 0.8603 ± 0.0057 | 0.167 | 0.414 | 12.0 |
+  | **CORN, Ben Graham off** | **0.9128 ± 0.0059** | **0.477** | 0.506 | 9.0 |
+  | CORN, Ben Graham on | 0.9096 ± 0.0066 | 0.311 | 0.655 | 6.7 |
+
+- Selection, re-run locally with `grid.select_recipe` on the downloaded CSV (same result as the notebook's `selection.json`; a test now re-applies it to the committed CSV):
+  - CORN/off has the top mean val QWK (0.9128). CORN/on (0.9096) is within 0.01, so the two are tied. The tie goes to grade-4 recall, 0.477 vs 0.311: **CORN, Ben Graham off**.
+  - Its seeds score 0.9061 (s42), 0.9150 (s44) and 0.9172 (s43), so the median is **`corn_bgoff_s44`**: epoch 8, val QWK 0.9150, val grade-4 recall 0.386. The best.pt sha256 is `7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551`.
+- Observations:
+  - `mse_bgoff_s42` reproduces v1's val numbers exactly: best epoch 12, val QWK 0.8780, tuned 0.8901. Same config and seed; cuDNN determinism isn't forced, yet the numbers match to 4 decimals.
+  - CORN beats MSE by 0.035 val QWK (Ben Graham off), about 5 seed SDs. It also roughly doubles grade-4 val recall (0.48 vs 0.22). Caveat: each head is decoded with its own fixed rule, and val also picked the epochs, so all four means are optimistic in the same way. The test read gives the honest number.
+  - Ben Graham hurts MSE (-0.017) and makes no real difference for CORN (-0.003, within seed noise). For CORN it moves recall from grade 4 to grade 3 (0.31 / 0.66 vs 0.48 / 0.51).
+  - CORN peaks earlier: mean best epoch 9 (off) and 6.7 (on), against 12 for MSE. In `corn_bgoff_s44`, val loss is lowest at epoch 8 (0.230) and rises to ~0.30 by epoch 15, while train loss keeps falling (0.137 -> 0.050). The loss overfits, but val QWK plateaus at 0.90-0.91 instead of dropping.
+  - The selected seed has the lowest grade-4 val recall of the three CORN/off seeds (0.386, against 0.500 and 0.545). The median rule selects on QWK, as pre-registered.
+- Decisions:
+  - The grid ran on code from before PRs #13/#14, so its checkpoints have no `decoding` marker. CORN's count rule doesn't depend on it. The reads pass `--decoding fixed` explicitly so the metrics record the Phase 7 rule, and a test covers a CORN checkpoint without the marker.
+  - Both metrics files now record the sha256 of the weights they scored (`checkpoint.sha256` for the APTOS test read, `model.sha256` for IDRiD), so the two reads can be tied to the same file.
+  - One-time reads prepared in `notebooks/evaluate_v2_kaggle.ipynb` (APTOS test, then IDRiD). It checks the best.pt sha256 and the run id against the grid's `selection.json`. It refuses to run if `docs/metrics_test_v2.json` is already in the repo. It must be run with Save & Run All (Commit) only, because each full run re-reads the test split. The demo stays on v1.
+- Next: run the read notebook once. Commit its two `metrics.json` files as `docs/metrics_test_v2.json` and `docs/metrics_idrid_v2.json`. Report v1 vs v2 in docs/results.md.
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.

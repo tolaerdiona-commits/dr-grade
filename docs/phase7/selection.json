@@ -1,0 +1,25 @@
+{
+  "rule": "highest mean val QWK over 3 seeds; recipes within 0.01 of it are tied and the highest mean val grade-4 recall wins (then mean QWK, then grid order); test checkpoint = median-QWK seed of the chosen recipe (ties: lower seed)",
+  "loss": "corn",
+  "ben_graham": false,
+  "mean_val_qwk": 0.9127666666666667,
+  "mean_val_recall_4": 0.47730000000000006,
+  "candidates": [
+    {
+      "loss": "corn",
+      "ben_graham": false,
+      "mean_val_qwk": 0.9127666666666667,
+      "mean_val_recall_4": 0.47730000000000006
+    },
+    {
+      "loss": "corn",
+      "ben_graham": true,
+      "mean_val_qwk": 0.9096333333333333,
+      "mean_val_recall_4": 0.3106
+    }
+  ],
+  "run_id": "corn_bgoff_s44",
+  "seed": 44,
+  "run_val_qwk": 0.915,
+  "checkpoint": "/kaggle/working/phase7/corn_bgoff_s44/best.pt"
+}
