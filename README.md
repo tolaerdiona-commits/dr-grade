@@ -121,6 +121,7 @@ EfficientNet-B0 (timm, ImageNet weights), 1-output regression head, MSE loss, Ad
 
 - **Kaggle:** [notebooks/evaluate_kaggle.ipynb](notebooks/evaluate_kaggle.ipynb) with the APTOS data and the training output (`best.pt`) attached, Run All.
 - **Local:** `uv run python scripts/evaluate.py --checkpoint checkpoints/baseline/best.pt --data-dir data/raw --out-dir outputs/eval`
+- **Decoding:** `--decoding saved` (default) rounds a regression score at the thresholds stored with the weights (v1). `--decoding fixed` uses 0.5/1.5/2.5/3.5 (Phase 7). CORN checkpoints always use their own rule. The same flag exists on `scripts/evaluate_idrid.py`.
 
 Only `metrics.json` (aggregates) is committed. Grad-CAM images and per-image CSVs contain competition photos or labels and stay out of the repo.
 

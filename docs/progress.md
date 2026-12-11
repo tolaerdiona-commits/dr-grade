@@ -133,6 +133,21 @@
   - The Phase 4 evaluation path refuses CORN checkpoints (`NotImplementedError`) until the Phase 7 evaluation update, so a v2 checkpoint cannot be scored with the wrong decoding by accident.
   - Resumable grid: finished runs (with `summary.json`) are skipped, and `grid_summary.csv` is rewritten after every run. Kaggle resets `/kaggle/working` between sessions, so the notebook can copy a previous version's output back in (`RESUME_FROM`).
 
+### Phase 7: evaluation update (CORN support) - 2026-12-11
+- Built: `heads.make_decoder` (the one place that turns a checkpoint's loss + saved thresholds into grades); `dr_grade.evaluate` decodes with it (raw outputs -> score + grade), runs the val check with the rule training used, targets Grad-CAM at the head's score, and records `decoding` in metrics.json; `Predictor` builds 1 or 4 outputs from the config's `loss` and decodes through the same head (`from_checkpoint` / `from_pretrained` take `decoding`); `external.evaluate_external` and `scripts/evaluate_idrid.py` follow; `--decoding {saved,fixed}` on both evaluation scripts; `gradcam.grad_cam_with_output` (optional `score_fn`, returns the raw output for decoding). `tests/test_eval_corn.py` (10 tests). 96 tests pass locally; no APTOS test or IDRiD data was read.
+- Decoding: CORN always uses its count rule. A regression head uses `saved` (the stored thresholds; the default, so v1 reproduces) or `fixed` (0.5/1.5/2.5/3.5; Phase 7 reports v2 with this). The reported rule and thresholds are written to metrics.json.
+- Checks:
+  - On CPU in fp32, the evaluation re-scores val and reproduces a CORN checkpoint's training val QWK exactly.
+  - For each image, the batch path (`evaluate_test` / `evaluate_external`) and the single-image path (`Predictor.predict`) give the same grade.
+  - The published v1 weights still reproduce the demo-example scores 0.0365 / 0.3633 / 1.1028 (grades 0 / 0 / 1) with both decodings.
+- Decisions:
+  - The val check compares against `ckpt["val_qwk"]` decoded with the training rule (regression: default thresholds; CORN: count rule), whatever decoding is reported. Its keys are renamed to `qwk_training_decoding` / `qwk_reported_decoding` (and the `expected_` pairs), because "default thresholds" means nothing for CORN. The committed Phase 4 `metrics_test.json` keeps its old keys.
+  - `qwk_default_thresholds` stays as a secondary number: the continuous score rounded at 0.5/1.5/2.5/3.5. For CORN that score is the expected grade, which shows how much the count rule matters.
+  - The regression decoder compares in float64, so a float32 score exactly on a threshold rounds as `metrics.apply_thresholds` does (a test caught the float32 mismatch).
+  - CORN cannot be exported to ONNX (`NotImplementedError`): the forward-only CAM shortcut needs a single linear output. The demo stays on v1 anyway.
+  - Test fixture: a freshly initialised EfficientNet gives nearly the same output for every image (pooled features ~1e-5), which made a consistency test pass trivially (caught by a "more than one grade" guard). The CORN test model gets BatchNorm statistics calibrated on synthetic photos, so its grades vary across images.
+- Next: the Kaggle grid (notebooks/train_grid_kaggle.ipynb), then the one APTOS test read with `--decoding fixed` (the evaluation notebook needs that flag and the v2 checkpoint attached) and the one IDRiD read (`scripts/evaluate_idrid.py --weights <v2 best.pt> --decoding fixed`).
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.
