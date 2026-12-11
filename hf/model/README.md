@@ -27,6 +27,19 @@ model-index:
             value: 0.872
           - type: accuracy
             value: 0.702
+      - task:
+          type: image-classification
+          name: Diabetic retinopathy grading (0-4)
+        dataset:
+          type: amin-nejad/idrid-disease-grading
+          name: IDRiD disease grading (external validation, all 516 images)
+          split: train+test
+        metrics:
+          - type: cohen_kappa
+            name: Quadratic weighted kappa
+            value: 0.733
+          - type: accuracy
+            value: 0.516
 ---
 
 # DR Grade: EfficientNet-B0 for diabetic retinopathy grading
@@ -52,6 +65,26 @@ Held-out test split: 550 images (15% of the APTOS 2019 `train.csv`, stratified b
 | Within one grade | 96.5% | |
 
 Recall by grade 0-4: 95.2 / 35.7 / 52.7 / 48.3 / 34.1%. Only 34% of grade-4 (proliferative) images are graded 4, but all except 2 are still flagged as referable. Full write-up: [docs/results.md](https://github.com/tolaerdiona-commits/dr-grade/blob/main/docs/results.md).
+
+### External validation (IDRiD)
+
+The same weights and thresholds on a dataset the model never saw: all 516 images of IDRiD disease grading, from one eye clinic in Nanded, India, taken on one camera (Kowa VX-10α, 50° field) and graded on the same 0-4 scale. Nothing was retrained or re-tuned. Same metrics and bootstrap as above.
+
+| Metric | APTOS test (n = 550) | IDRiD (n = 516) |
+|---|---:|---:|
+| Quadratic weighted kappa (QWK) | **0.872** (0.842-0.895) | **0.733** (0.691-0.769) |
+| Referable DR sensitivity | **91.0%** (87.1-94.6%) | **65.9%** (60.8-71.0%) |
+| Referable DR specificity | 92.0% (89.1-95.0%) | 96.9% (94.3-99.0%) |
+| Accuracy (5-class) | 70.2% (66.4-74.0%) | 51.6% (47.3-55.6%) |
+| Within one grade | 96.5% | 86.6% |
+
+- **The model under-grades IDRiD photos.** 206 of the 250 errors are below the true grade. For every grade from 1 up, the mean score falls below that grade's lower threshold (mean scores 0.30 / 0.53 / 1.42 / 2.28 / 2.65 for grades 0-4).
+- **Most missed referrals are moderate DR.** 91 of the 110 missed referable images are moderate (grade 2) called mild or no DR. Specificity rises for the same reason: a model that scores low flags fewer images.
+- **Recall by grade 0-4:** 87.5 / 32.0 / 36.9 / 40.9 / 17.7%, lower than on APTOS test for every grade.
+- **The thresholds are not the cause:** the default thresholds give a lower QWK still (0.713). On IDRiD's official 103-image test folder alone, QWK is 0.604 (0.474-0.716).
+- **The grade mix differs:** 62.6% of IDRiD images are referable, against 40.5% of APTOS test. Accuracy, sensitivity and specificity depend on that mix; per-class recall does not.
+
+Data: Porwal P, Pachade S, Kamble R, Kokare M, Deshmukh G, Sahasrabuddhe V, Meriaudeau F. *Indian Diabetic Retinopathy Image Dataset (IDRiD).* IEEE Dataport, 2018. [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98). CC BY 4.0. The run used the Hugging Face mirror [amin-nejad/idrid-disease-grading](https://huggingface.co/datasets/amin-nejad/idrid-disease-grading) at commit `6dc04fe` and these weights at commit `1d9c396`. Write-up: [docs/results.md, External validation](https://github.com/tolaerdiona-commits/dr-grade/blob/main/docs/results.md#external-validation-idrid).
 
 ## Model
 
@@ -93,11 +126,11 @@ The competition rules allow the data to be used for non-commercial purposes only
 - Learning, teaching and portfolio demonstration of DR grading and Grad-CAM.
 - Non-commercial research on the APTOS data distribution.
 
-**Out of scope:** any clinical, screening or triage use; any decision about a real patient; commercial use; images from other cameras, populations or modalities (smartphone photos, OCT, non-fundus images) without new validation.
+**Out of scope:** any clinical, screening or triage use; any decision about a real patient; commercial use; images from other cameras, populations or modalities (smartphone photos, OCT, non-fundus images) without new validation. The IDRiD results above show why: on photos from one new clinic and camera, sensitivity fell from 91% to 66%.
 
 ## Limitations
 
-- **Single dataset, no external validation.** Performance on other populations, cameras or grading protocols is unknown.
+- **Trained on a single dataset; does not transfer as-is.** On IDRiD (another clinic and camera in India), QWK drops from 0.872 to 0.733 and referable sensitivity from 91.0% to 65.9%, with systematic under-grading. Possible causes, not tested: camera and image appearance, and differences in how graders draw the mild/moderate line. A new site would need at least recalibration on its own data. Other populations, cameras and grading protocols (e.g. Messidor-2, EyePACS) are untested.
 - **No patient ids.** Both eyes of one patient can land in different splits, so test scores are likely somewhat optimistic.
 - **Weak on rare grades.** Only 29 grade-3 and 44 grade-4 test images, so their recall CIs are wide. Grade 4 is often under-called as grade 3, a typical pull towards the middle for an MSE regression head.
 - **Label and image noise.** APTOS warns of noisy labels and poor-quality images. No image-quality check is done; the model always returns a grade, even for a non-fundus image.
