@@ -33,8 +33,9 @@ def cache_images(
     size: int,
     use_ben_graham: bool = False,
     workers: int = 4,
+    ext: str = ".png",
 ) -> Path:
-    """Preprocess `<image_dir>/<id>.png` into `<cache_dir>/<size>[_bg]/<id>.png`.
+    """Preprocess `<image_dir>/<id><ext>` into `<cache_dir>/<size>[_bg]/<id>.png`.
 
     Files already in the cache are skipped. Returns the cache sub-directory.
     """
@@ -45,7 +46,7 @@ def cache_images(
         dst = out_dir / f"{id_code}.png"
         if dst.exists():
             continue
-        src = Path(image_dir) / f"{id_code}.png"
+        src = Path(image_dir) / f"{id_code}{ext}"
         if not src.exists():
             raise FileNotFoundError(f"missing image: {src}")
         jobs.append((src, dst, size, use_ben_graham))
