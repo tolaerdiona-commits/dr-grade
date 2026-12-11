@@ -50,3 +50,29 @@ def test_train_two_steps_on_cpu(fake_data, tmp_path):
     assert ckpt["epoch"] == 1 and len(ckpt["thresholds"]) == 4
     assert json.loads((out_dir / "summary.json").read_text())["n_val"] == 5
     assert summary["val_qwk_tuned"] >= summary["best_val_qwk"]
+
+
+def test_train_corn_with_ben_graham_on_cpu(fake_data, tmp_path):
+    """Phase 7 switches: CORN head (4 outputs, no threshold tuning) + Ben Graham."""
+    cfg = TrainConfig(
+        pretrained=False,
+        image_size=64,
+        batch_size=2,
+        epochs=1,
+        max_steps_per_epoch=2,
+        num_workers=0,
+        loss="corn",
+        ben_graham=True,
+        seed=7,
+    )
+    out_dir = tmp_path / "run"
+    summary = train(
+        cfg, fake_data, out_dir, tmp_path / "cache", splits_csv=fake_data / "splits.csv"
+    )
+    ckpt = torch.load(out_dir / "best.pt", map_location="cpu", weights_only=True)
+    assert ckpt["model"]["classifier.weight"].shape[0] == 4
+    assert ckpt["thresholds"] is None and ckpt["config"]["loss"] == "corn"
+    assert summary["val_qwk_tuned"] is None and summary["thresholds"] is None
+    assert (summary["loss"], summary["ben_graham"], summary["seed"]) == ("corn", True, 7)
+    assert len(summary["best_val_recall"]) == 5
+    assert (tmp_path / "cache" / "64_bg").is_dir()  # Ben Graham images cached separately

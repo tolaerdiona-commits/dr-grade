@@ -1,4 +1,4 @@
-"""Quadratic weighted kappa and threshold rounding for a regression head."""
+"""Quadratic weighted kappa, per-class recall and threshold rounding for a regression head."""
 
 from __future__ import annotations
 
@@ -25,6 +25,15 @@ def qwk(y_true: np.ndarray, y_pred: np.ndarray, num_classes: int = NUM_CLASSES) 
     if denom == 0:
         return 0.0
     return float(1 - (weights * observed).sum() / denom)
+
+
+def per_class_recall(y_true, y_pred, num_classes: int = NUM_CLASSES) -> list[float | None]:
+    """Recall per grade (None for a grade with no images)."""
+    y_true, y_pred = np.asarray(y_true, dtype=int), np.asarray(y_pred, dtype=int)
+    return [
+        float(np.mean(y_pred[y_true == g] == g)) if np.any(y_true == g) else None
+        for g in range(num_classes)
+    ]
 
 
 def apply_thresholds(preds: np.ndarray, thresholds=DEFAULT_THRESHOLDS) -> np.ndarray:
