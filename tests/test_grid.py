@@ -156,3 +156,17 @@ def test_run_grid_end_to_end_on_cpu(fake_data, tmp_path):
     assert list(df["run_id"]) == ["mse_bgoff_s5", "corn_bgoff_s5"]
     assert df["val_qwk_tuned"].isna().tolist() == [False, True]  # tuned only for MSE
     assert sel["seed"] == 5 and Path(sel["checkpoint"]).exists()
+
+
+def test_committed_phase7_grid_selects_corn_bgoff_s44():
+    """The real grid summary (val only, docs/phase7/) re-selects the checkpoint that got
+    the one-time reads, with the rule as implemented now."""
+    df = pd.read_csv(REPO / "docs/phase7/grid_summary.csv")
+    sel = select_recipe(df, load_grid(REPO / "configs/phase7_grid.yaml"))
+    assert (sel["loss"], sel["ben_graham"], sel["run_id"]) == ("corn", False, "corn_bgoff_s44")
+    assert {(c["loss"], c["ben_graham"]) for c in sel["candidates"]} == {
+        ("corn", False),
+        ("corn", True),
+    }
+    committed = json.loads((REPO / "docs/phase7/selection.json").read_text())
+    assert committed["run_id"] == sel["run_id"]

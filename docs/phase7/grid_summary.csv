@@ -1,0 +1,13 @@
+run_id,loss,ben_graham,seed,best_epoch,best_val_qwk,val_recall_0,val_recall_1,val_recall_2,val_recall_3,val_recall_4,val_qwk_tuned,seconds,gpu,git_commit,checkpoint
+mse_bgoff_s42,mse,False,42,12,0.878,0.9077,0.5179,0.5933,0.6897,0.25,0.8901,717.6,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgoff_s42/best.pt
+mse_bgoff_s43,mse,False,43,13,0.8848,0.9446,0.6071,0.6133,0.6207,0.1818,0.8951,545.6,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgoff_s43/best.pt
+mse_bgoff_s44,mse,False,44,11,0.8694,0.845,0.7143,0.64,0.6207,0.2273,0.9044,547.4,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgoff_s44/best.pt
+mse_bgon_s42,mse,True,42,12,0.8649,0.952,0.5893,0.6133,0.4828,0.1591,0.903,729.1,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgon_s42/best.pt
+mse_bgon_s43,mse,True,43,13,0.8621,0.9742,0.7143,0.6467,0.3103,0.1364,0.9042,546.3,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgon_s43/best.pt
+mse_bgon_s44,mse,True,44,11,0.854,0.8487,0.6429,0.6533,0.4483,0.2045,0.8938,545.6,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/mse_bgon_s44/best.pt
+corn_bgoff_s42,corn,False,42,8,0.9061,1.0,0.6607,0.7733,0.5172,0.5,,548.3,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgoff_s42/best.pt
+corn_bgoff_s43,corn,False,43,11,0.9172,0.9963,0.6964,0.74,0.4828,0.5455,,548.1,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgoff_s43/best.pt
+corn_bgoff_s44,corn,False,44,8,0.915,0.9963,0.6429,0.7733,0.5172,0.3864,,547.7,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgoff_s44/best.pt
+corn_bgon_s42,corn,True,42,9,0.9034,1.0,0.7679,0.7,0.7241,0.2045,,548.1,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgon_s42/best.pt
+corn_bgon_s43,corn,True,43,6,0.9089,0.9963,0.5714,0.7933,0.5862,0.3182,,548.5,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgon_s43/best.pt
+corn_bgon_s44,corn,True,44,5,0.9166,0.9852,0.5893,0.8,0.6552,0.4091,,547.1,Tesla T4,35c6bde803a9c46baf8a4941ce7b416d24779ee0,/kaggle/working/phase7/corn_bgon_s44/best.pt
