@@ -15,7 +15,15 @@ from dr_grade.config import TrainConfig
 from dr_grade.evaluate import evaluate_test
 from dr_grade.external import evaluate_external, write_images
 from dr_grade.gradcam import default_cam_layer, grad_cam, grad_cam_with_output
-from dr_grade.heads import CornHead, RegressionHead, corn_expected_grade, corn_grades, make_decoder
+from dr_grade.heads import (
+    REGISTERED_DECODING,
+    CornHead,
+    RegressionHead,
+    corn_expected_grade,
+    corn_grades,
+    make_decoder,
+    resolve_decoding,
+)
 from dr_grade.inference import Predictor
 from dr_grade.metrics import DEFAULT_THRESHOLDS, apply_thresholds
 from dr_grade.preprocess import load_image, preprocess
@@ -40,6 +48,20 @@ def test_make_decoder_rules():
         make_decoder("mse", SAVED, "tuned")
     with pytest.raises(ValueError, match="sorted"):
         make_decoder("mse", [1.0, 0.5, 2.5, 3.5], "saved")
+
+
+def test_resolve_decoding():
+    assert REGISTERED_DECODING == "fixed"
+    assert resolve_decoding(None) == "saved"  # v1 weights: their val-tuned thresholds
+    assert resolve_decoding("fixed") == "fixed"  # Phase 7 weights: automatic
+    assert resolve_decoding(None, "fixed") == "fixed"  # v1 may be re-decoded explicitly
+    assert resolve_decoding("fixed", "fixed") == "fixed"
+    with pytest.raises(ValueError, match="registered for decoding='fixed'"):
+        resolve_decoding("fixed", "saved")
+    with pytest.raises(ValueError, match="decoding"):
+        resolve_decoding("tuned")
+    with pytest.raises(ValueError, match="decoding"):
+        resolve_decoding(None, "tuned")
 
 
 def test_saved_thresholds_decode_like_apply_thresholds():
@@ -92,7 +114,7 @@ def cached_outputs(checkpoint, ids, cache_dir):
         return predictor.model(torch.from_numpy(np.stack(xs)))
 
 
-@pytest.mark.parametrize("decoding", ["saved", "fixed"])
+@pytest.mark.parametrize("decoding", [None, "fixed"])
 def test_evaluate_test_corn(fake_data, tmp_path, decoding):
     ckpt_path = tiny_train(fake_data, tmp_path, "corn")
     out = tmp_path / "eval"
@@ -116,13 +138,49 @@ def test_evaluate_test_corn(fake_data, tmp_path, decoding):
     assert len(pd.read_csv(out / "gallery.csv")) > 0
 
 
-def test_evaluate_test_regression_fixed_decoding(fake_data, tmp_path):
+def phase7_mse_checkpoint(fake_data, tmp_path):
+    """A Phase 7 MSE checkpoint whose saved (val-tuned) thresholds differ from the defaults,
+    so using them by mistake would change the grades."""
     ckpt_path = tiny_train(fake_data, tmp_path, "mse")
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+    assert ckpt["decoding"] == "fixed"  # written by training
+    ckpt["thresholds"] = SAVED
+    torch.save(ckpt, ckpt_path)
+    return ckpt_path
+
+
+def test_training_registers_fixed_decoding(fake_data, tmp_path):
+    for loss in ("mse", "corn"):
+        ckpt_path = tiny_train(fake_data, tmp_path, loss)
+        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        assert ckpt["decoding"] == REGISTERED_DECODING
+        summary = json.loads((ckpt_path.parent / "summary.json").read_text())
+        assert summary["decoding"] == REGISTERED_DECODING
+
+
+def test_phase7_mse_refuses_saved_thresholds_before_reading_data(fake_data, tmp_path):
+    ckpt_path = phase7_mse_checkpoint(fake_data, tmp_path)
+    out = tmp_path / "eval"
+    with pytest.raises(ValueError, match="registered for decoding='fixed'"):
+        evaluate_test(
+            ckpt_path, fake_data, out, tmp_path / "cache", splits_csv=fake_data / "splits.csv",
+            n_boot=20, num_workers=0, decoding="saved",
+        )  # fmt: skip
+    assert not (out / "predictions.csv").exists()
+    assert not (tmp_path / "cache" / "64" / "img013.png").exists()  # no test image cached
+    with pytest.raises(ValueError, match="registered"):
+        Predictor.from_checkpoint(ckpt_path, decoding="saved")
+
+
+@pytest.mark.parametrize("decoding", [None, "fixed"])
+def test_evaluate_test_regression_fixed_decoding(fake_data, tmp_path, decoding):
+    ckpt_path = phase7_mse_checkpoint(fake_data, tmp_path)
     out = tmp_path / "eval"
     m = evaluate_test(
         ckpt_path, fake_data, out, tmp_path / "cache", splits_csv=fake_data / "splits.csv",
-        n_boot=20, num_workers=0, decoding="fixed",
+        n_boot=20, num_workers=0, decoding=decoding,
     )  # fmt: skip
+    # Automatic: the Phase 7 rule, not the saved SAVED thresholds.
     assert m["thresholds"] == list(DEFAULT_THRESHOLDS) and m["decoding"]["mode"] == "fixed"
     assert m["val_check"]["expected_qwk_reported"] is None  # tuned QWK doesn't apply
     pred = pd.read_csv(out / "predictions.csv")
@@ -206,6 +264,19 @@ def test_predictor_rejects_mismatched_head(tmp_path):
         Predictor(model, config)
 
 
+def test_predictor_phase7_mse_round_trip(fake_data, tmp_path):
+    # The registered rule travels into the HF export's config.json and back.
+    ckpt_path = phase7_mse_checkpoint(fake_data, tmp_path)
+    p = Predictor.from_checkpoint(ckpt_path)
+    assert p.decoding == "fixed" and p.thresholds == list(DEFAULT_THRESHOLDS)
+    d = p.save_pretrained(tmp_path / "hf")
+    assert json.loads((d / "config.json").read_text())["decoding"] == "fixed"
+    q = Predictor.from_pretrained(d)
+    assert q.decoding == "fixed" and q.thresholds == list(DEFAULT_THRESHOLDS)
+    with pytest.raises(ValueError, match="registered"):
+        Predictor.from_pretrained(d, decoding="saved")
+
+
 def test_predictor_v1_config_and_fixed_decoding(tmp_path):
     # A v1-style config.json has no "loss" key: regression with its saved thresholds.
     model = timm.create_model("efficientnet_b0", pretrained=False, num_classes=1)
@@ -215,18 +286,39 @@ def test_predictor_v1_config_and_fixed_decoding(tmp_path):
               "std": list(model.pretrained_cfg["std"])}  # fmt: skip
     d = Predictor(model, config).save_pretrained(tmp_path / "v1")
     assert Predictor.from_pretrained(d).thresholds == SAVED
+    assert Predictor.from_pretrained(d).decoding == "saved"
+    assert "decoding" not in json.loads((d / "config.json").read_text())
     assert Predictor.from_pretrained(d, decoding="fixed").thresholds == list(DEFAULT_THRESHOLDS)
 
 
 # --- External (IDRiD-style) pipeline ----------------------------------------------------
 
 
-def test_evaluate_external_corn_matches_predictor(corn_checkpoint, tmp_path):
+def idrid_like(tmp_path):
     records = []
     for k in range(10):
         ok, buf = cv2.imencode(".jpg", cv2.cvtColor(fundus(k), cv2.COLOR_RGB2BGR))
         records.append(("test", f"IDRiD_{k:03d}.jpg", buf.tobytes(), k % 5))
-    labels = write_images(records, tmp_path / "images")
+    return write_images(records, tmp_path / "images")
+
+
+def test_evaluate_external_phase7_mse_defaults_to_fixed(fake_data, tmp_path):
+    ckpt_path = phase7_mse_checkpoint(fake_data, tmp_path)
+    labels = idrid_like(tmp_path)
+    m = evaluate_external(
+        ckpt_path, labels, tmp_path / "images", tmp_path / "out", tmp_path / "ext_cache",
+        n_boot=20, num_workers=0,
+    )  # fmt: skip
+    assert m["decoding"]["mode"] == "fixed" and m["thresholds"] == list(DEFAULT_THRESHOLDS)
+    with pytest.raises(ValueError, match="registered"):
+        evaluate_external(
+            ckpt_path, labels, tmp_path / "images", tmp_path / "out2", tmp_path / "ext_cache",
+            n_boot=20, num_workers=0, decoding="saved",
+        )  # fmt: skip
+
+
+def test_evaluate_external_corn_matches_predictor(corn_checkpoint, tmp_path):
+    labels = idrid_like(tmp_path)
     m = evaluate_external(
         corn_checkpoint, labels, tmp_path / "images", tmp_path / "out", tmp_path / "cache",
         n_boot=20, num_workers=0, decoding="fixed",

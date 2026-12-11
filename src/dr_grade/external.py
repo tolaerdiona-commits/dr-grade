@@ -6,10 +6,10 @@ graded on the same 0-4 international scale as APTOS. Read from the Hugging Face 
 `amin-nejad/idrid-disease-grading` (parquet, original JPEGs), pinned to a commit.
 
 The model is the published v1 weights (also pinned) or any `best.pt` / HF export,
-regression or CORN, decoded as in `dr_grade.heads.make_decoder` (v1: its saved
-thresholds; Phase 7: `decoding="fixed"`). No retraining, no tuning, and all 516 images
-are scored (the official IDRiD
-train/test split only matters for models trained on IDRiD). Metrics and bootstrap CIs
+regression or CORN, decoded as in `dr_grade.heads.make_decoder` with the rule registered
+with the weights (v1: its saved thresholds; Phase 7: fixed). No retraining, no tuning,
+and all 516 images are scored (the official IDRiD train/test split only matters for
+models trained on IDRiD). Metrics and bootstrap CIs
 come from `dr_grade.evaluate.summarize`, as in the Phase 4 APTOS test run.
 """
 
@@ -118,7 +118,7 @@ def within_one_grade(cm) -> float:
     return float(cm[np.abs(i - j) <= 1].sum() / cm.sum())
 
 
-def load_predictor(weights: str | Path, decoding: str = "saved") -> Predictor:
+def load_predictor(weights: str | Path, decoding: str | None = None) -> Predictor:
     """The HF export directory (`model.safetensors` + `config.json`) or a `best.pt`."""
     weights = Path(weights)
     return (
@@ -142,11 +142,13 @@ def evaluate_external(
     num_workers: int = 2,
     overwrite: bool = False,
     provenance: dict | None = None,
-    decoding: str = "saved",
+    decoding: str | None = None,
 ) -> dict:
     """Score `labels` (`id_code`, `diagnosis`[, `source_split`]); nothing is tuned.
 
-    `decoding`: see `dr_grade.heads.make_decoder` ("saved" reproduces the v1 run).
+    `decoding`: None (default) uses the rule registered with the weights (v1: "saved",
+    which reproduces the Phase 6 run; Phase 7: "fixed"); see
+    `dr_grade.heads.resolve_decoding`.
 
     Writes `metrics.json` (aggregates only), `confusion_matrix.png` and `predictions.csv`
     to `out_dir` and returns the metrics.
@@ -180,7 +182,7 @@ def evaluate_external(
 
     metrics = {"split": dataset, **summarize(y_true, y_pred, n_boot, seed)}
     metrics["within_one_grade"] = within_one_grade(metrics["confusion_matrix"])
-    metrics["decoding"] = decoding_info(predictor.head, decoding, predictor.loss)
+    metrics["decoding"] = decoding_info(predictor.head, predictor.decoding, predictor.loss)
     metrics["thresholds"] = predictor.thresholds
     # Secondary: the score (CORN: expected grade) rounded at the defaults.
     metrics["qwk_default_thresholds"] = qwk(y_true, apply_thresholds(scores, DEFAULT_THRESHOLDS))

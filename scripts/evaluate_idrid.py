@@ -45,9 +45,9 @@ def main() -> None:
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--overwrite", action="store_true", help="replace an existing run")
     parser.add_argument(
-        "--decoding", choices=DECODINGS, default="saved",
-        help="regression: saved thresholds (v1) or fixed 0.5/1.5/2.5/3.5 (Phase 7); "
-        "CORN always uses its count rule",
+        "--decoding", choices=DECODINGS, default=None,
+        help="default: the rule registered with the weights (Phase 7: fixed 0.5/1.5/2.5/3.5; "
+        "v1: its saved thresholds); a conflicting value is refused. CORN: its count rule",
     )  # fmt: skip
     args = parser.parse_args()
 

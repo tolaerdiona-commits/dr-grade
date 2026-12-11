@@ -16,9 +16,11 @@ That shortcut needs a single linear output, so CORN weights (4 outputs, score =
 expected grade, nonlinear in them) cannot be exported for the browser.
 
 Decoding follows `dr_grade.heads.make_decoder`: CORN uses its count rule; a regression
-head uses the saved thresholds (`decoding="saved"`, default, v1) or the fixed
-0.5/1.5/2.5/3.5 (`decoding="fixed"`, Phase 7). Configs without `loss` (the published
-v1 config.json) are regression.
+head uses the saved thresholds (`decoding="saved"`, v1) or the fixed 0.5/1.5/2.5/3.5
+(`decoding="fixed"`, Phase 7). By default the rule registered with the weights is used
+(`config["decoding"]`, written by Phase 7 training; absent in v1, which means "saved"),
+see `dr_grade.heads.resolve_decoding`. Configs without `loss` (the published v1
+config.json) are regression.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from torch import nn
 
 from dr_grade import GRADE_NAMES
 from dr_grade.gradcam import default_cam_layer, grad_cam_with_output
-from dr_grade.heads import make_decoder, make_head
+from dr_grade.heads import make_decoder, make_head, resolve_decoding
 from dr_grade.plots import overlay_cam
 from dr_grade.preprocess import preprocess
 
@@ -66,11 +68,11 @@ def _build(model_name: str, drop_rate: float, loss: str = "mse") -> nn.Module:
 class Predictor:
     """Wraps the model with its preprocessing and its decoding rule (see module docstring)."""
 
-    def __init__(self, model: nn.Module, config: dict, decoding: str = "saved") -> None:
+    def __init__(self, model: nn.Module, config: dict, decoding: str | None = None) -> None:
         self.model = model.eval()
         self.config = config
         self.loss = config.get("loss", "mse")
-        self.decoding = decoding
+        self.decoding = decoding = resolve_decoding(config.get("decoding"), decoding)
         self.head = make_decoder(self.loss, config.get("thresholds"), decoding)
         if model.num_classes != self.head.num_outputs:
             raise ValueError(
@@ -85,7 +87,7 @@ class Predictor:
         _, self.cam_layer = default_cam_layer(self.model)
 
     @classmethod
-    def from_checkpoint(cls, path: str | Path, decoding: str = "saved") -> Predictor:
+    def from_checkpoint(cls, path: str | Path, decoding: str | None = None) -> Predictor:
         """Load a training checkpoint (`best.pt`), regression or CORN."""
         ckpt = torch.load(path, map_location="cpu", weights_only=True)
         cfg = ckpt["config"]
@@ -97,6 +99,7 @@ class Predictor:
             "model_name": cfg["model_name"],
             "drop_rate": cfg["drop_rate"],
             "loss": loss,
+            "decoding": ckpt.get("decoding"),  # registered rule (None for v1)
             "image_size": cfg["image_size"],
             "ben_graham": cfg["ben_graham"],
             "thresholds": None if saved is None else [float(t) for t in saved],
@@ -110,7 +113,7 @@ class Predictor:
         return cls(model, config, decoding)
 
     @classmethod
-    def from_pretrained(cls, directory: str | Path, decoding: str = "saved") -> Predictor:
+    def from_pretrained(cls, directory: str | Path, decoding: str | None = None) -> Predictor:
         """Load the Hugging Face export (`model.safetensors` + `config.json`)."""
         directory = Path(directory)
         config = json.loads((directory / CONFIG_FILE).read_text())
