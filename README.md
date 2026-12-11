@@ -58,7 +58,7 @@ Held-out test split (550 images, read once; thresholds fixed on val, not re-tune
 - **Speed and size:** training takes ~9.5 min (15 epochs on a Kaggle GPU). In the browser, grading takes 0.3-0.6 s per photo (single-threaded wasm) with a 16.5 MB model.
 - **Parity:** browser scores match PyTorch to about 1e-4 (0.0365 / 0.3632 / 1.1029 vs 0.0365 / 0.3633 / 1.1028 on the three examples). The ONNX CAM matches the PyTorch Grad-CAM within 3e-6.
 
-**Heatmap gallery:** Grad-CAM on correct and wrong test cases is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/notebook97f32d76cd). It is not in this repo because the competition rules forbid republishing the photos. Full write-up with per-class recall and error analysis: [docs/results.md](docs/results.md).
+**Heatmap gallery:** Grad-CAM on correct and wrong test cases is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/dr-grade-test-evaluation-grad-cam). It is not in this repo because the competition rules forbid republishing the photos. Full write-up with per-class recall and error analysis: [docs/results.md](docs/results.md).
 
 ## Tech stack
 
