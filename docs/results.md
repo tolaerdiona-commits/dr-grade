@@ -66,7 +66,7 @@ Derived from the 5-class prediction (predicted grade >= 2), not from a separate 
 
 - **Method:** Grad-CAM on the last conv block (`bn2`, 16x16 at 512 px input). The target is the regression score, so a map shows regions that push the prediction towards a *higher* grade.
 - **Cases:** one randomly drawn correct test image per grade (random, not the most confident, to avoid cherry-picking) and the 5 test images with the largest |score - true grade|.
-- **Where:** the gallery is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/notebook97f32d76cd). It is not committed here: the images show the competition photos themselves, and rule 7.B forbids publishing the data outside the competition.
+- **Where:** the gallery is in the public [Kaggle evaluation notebook](https://www.kaggle.com/code/erdiona/dr-grade-test-evaluation-grad-cam). It is not committed here: the images show the competition photos themselves, and rule 7.B forbids publishing the data outside the competition.
 - **Observations:**
   - The maps are faint and diffuse, not sharp spots on individual lesions. At 16x16 resolution, small lesions (microaneurysms, small haemorrhages) cannot show up as distinct spots.
   - All 5 worst errors are proliferative (grade 4) images that were under-called. This matches the confusion matrix: the model's main failure is not reaching grade 4.
