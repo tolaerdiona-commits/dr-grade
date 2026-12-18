@@ -50,7 +50,7 @@ def stage_model(
     checkpoint: str | Path,
     out_dir: str | Path,
     model_card: str | Path | None = ROOT / "hf/model/README.md",
-    metrics_json: str | Path | None = ROOT / "docs/metrics_test.json",
+    metrics_json: str | Path | None = ROOT / "docs/metrics_test_v2.json",
 ) -> Path:
     out_dir = _fresh(out_dir)
     predictor = Predictor.from_checkpoint(checkpoint)

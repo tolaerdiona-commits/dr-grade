@@ -20,6 +20,7 @@ from dr_grade.heads import (
     REGISTERED_DECODING,
     CornHead,
     RegressionHead,
+    corn_cumprobs,
     corn_expected_grade,
     corn_grades,
     make_decoder,
@@ -252,8 +253,31 @@ def test_predictor_corn(corn_checkpoint, tmp_path):
     q = Predictor.from_pretrained(p.save_pretrained(tmp_path / "hf"))
     assert q.config["loss"] == "corn" and q.config["thresholds"] is None
     assert q.predict(fundus(0)).grade == p.predict(fundus(0)).grade
-    with pytest.raises(NotImplementedError, match="CORN"):
-        p.export_onnx(tmp_path / "model.onnx")
+    # A grid-era checkpoint has no decoding marker; CORN's count rule is registered.
+    assert p.decoding == "fixed" and q.config["decoding"] == "fixed"
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_onnx_corn_matches_pytorch(corn_checkpoint, tmp_path, seed):
+    """The CORN ONNX graph: expected grade, P(grade > k) and the closed-form Grad-CAM
+    equal PyTorch (backward-pass Grad-CAM on the expected grade)."""
+    import onnxruntime as ort
+
+    p = Predictor.from_checkpoint(corn_checkpoint)
+    path = p.export_onnx(tmp_path / "model.onnx")
+    session = ort.InferenceSession(str(path))
+    assert [o.name for o in session.get_outputs()] == ["score", "cam", "cumprobs"]
+    r = p.predict(fundus(seed))
+    score, cam, cumprobs = session.run(
+        None, {"image": r.image.astype(np.float32).transpose(2, 0, 1)[None]}
+    )
+    x = (r.image.astype(np.float32) - p.mean) / p.std
+    with torch.no_grad():
+        out = p.model(torch.from_numpy(x.transpose(2, 0, 1).copy())[None])
+    assert np.abs(cumprobs - corn_cumprobs(out).numpy()).max() < 1e-5
+    assert float(score[0]) == pytest.approx(r.score, abs=1e-5)
+    assert int((cumprobs[0] > 0.5).sum()) == r.grade
+    assert np.abs(cam[0] - r.cam).max() < 1e-4
 
 
 def test_predictor_rejects_mismatched_head(tmp_path):
