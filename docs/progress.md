@@ -120,7 +120,7 @@
   - Code committed before the final run, so `git_commit` in the metrics names the exact code (96af0b5).
 - Follow-up (2026-12-11): HF model card (`hf/model/README.md`) updated with the IDRiD results, an IDRiD model-index entry and a revised limitation. Only README.md was uploaded (HF commit 3ba0037): weights, ONNX and config.json unchanged. The pinned revision 1d9c396 used by `dr_grade.external` still resolves to the same weights.
 
-## Phase 7: v2 model (2x2 on APTOS val) - build done 2026-12-11, runs pending
+## Phase 7: v2 model (2x2 on APTOS val) - build done 2026-12-11, grid and reads done 2026-12-18
 - Plan first: Phase 7 and its selection rule were written into docs/plan.md and committed (ec71792) before any code or run.
 - Built: `dr_grade.heads` (regression head and CORN head: loss, cumulative probabilities, count-rule decoding, expected-grade score), `loss: corn` in the config, `train.py` on the head interface (val QWK with the head's fixed decoding, val grade-4 recall per epoch in `log.csv`, per-class val recall + time + GPU in `summary.json`; thresholds tuned only for regression heads), `dr_grade.grid` (grid file, resumable 12-run loop, `grid_summary.csv` / `recipes.csv` / `selection.json`, `select_recipe` = the plan's rule), `configs/phase7_grid.yaml`, `scripts/train_grid.py`, `notebooks/train_grid_kaggle.ipynb`. `parse_overrides` moved to `dr_grade.config` (used by both training scripts). 86 tests pass locally (synthetic images only), incl. 8 CORN tests and 9 grid tests.
 - Done when (build): plan merged, CORN tests pass, CI green. Grid runs, selection and the two reads come next.
@@ -183,6 +183,16 @@
   - Likely cause: pathlib's `rglob` does not enter symlinked folders (checked locally on a mock layout), and Kaggle seems to mount attached notebook outputs through a link. This was not verified on Kaggle.
   - Fix: the guard cell searches with `os.walk(followlinks=True)`. If the checkpoint is still missing, it prints the input tree and accepts a hand-set `CHECKPOINT`; the sha256 check still applies.
   - The guards now raise `RuntimeError` instead of `SystemExit`, which a papermill-run notebook might not treat as a failure.
+- Read attempt 2 (2026-12-18, Kaggle `notebook5f4c0cd852` version 1, pushed once through the Kaggle API, code 9f7a2c1 = merge of PR #16): **both reads done**. This was the project's second and last APTOS test read.
+  - Guards passed. Guard 1 found no `docs/metrics_test_v2.json`. Guard 2 found exactly one `corn_bgoff_s44/best.pt` with the expected sha256 `7c5916ec…a551`, and `selection.json` agreed.
+  - The val check passed: 0.9173 vs 0.9150.
+  - GPU was requested but the session ran on CPU (torch `+cpu` build): 418 s for APTOS test, 205 s for IDRiD.
+  - Results: APTOS test QWK 0.892 (0.863-0.916) vs v1 0.872. IDRiD QWK 0.726 (0.677-0.768) vs v1 0.733. IDRiD referable sensitivity 74.3% vs v1 65.9%. The QWK CIs overlap on both sets. Details in docs/results.md.
+  - Committed: `docs/metrics_test_v2.json`, `docs/metrics_idrid_v2.json` (aggregates only). Grad-CAM galleries, predictions and gallery CSVs stay on Kaggle (rule 7.B).
+  - Notebook fixes, found while preparing the run; neither affected it:
+    - Cell 2 now runs `%cd /tmp` before `rm -rf {CODE_DIR}`, so a re-run does not delete the folder it is in.
+    - Guard 1 checks `CODE_DIR/docs/metrics_test_v2.json` instead of a path relative to the working directory. It held this time only because cell 2 had changed into `CODE_DIR`. With the metrics now on main, guard 1 stops any further v2 test read.
+  - The demo and the HF model repo stay on v1.
 
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
@@ -203,3 +213,4 @@
 - Train on several datasets (APTOS + IDRiD train folder + Messidor-2/EyePACS) and keep one site fully held out.
 - Grad-CAM gallery on IDRiD: CC BY 4.0 allows republishing with attribution, so unlike APTOS the heatmaps could live in the repo.
 - External validation on a second set (e.g. Messidor-2) with a different camera and country.
+- Paired bootstrap of the v2 - v1 QWK difference from the existing per-image predictions (no new read). This is tighter than comparing two separate CIs.
