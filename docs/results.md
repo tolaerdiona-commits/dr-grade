@@ -1,10 +1,12 @@
-# Results (Phase 4: held-out test split; Phase 6: external validation)
+# Results (Phase 4: held-out test split; Phase 6: external validation; Phase 7: v2)
 
 > **Not for clinical use.** These numbers describe a portfolio model trained on one public dataset. They are not evidence that it is safe for screening or diagnosis.
 
 **Test QWK 0.872 (95% CI 0.842-0.895). Referable DR (grade >= 2): sensitivity 91.0% (87.1-94.6%) at specificity 92.0% (89.1-95.0%).**
 
 **On an external dataset (IDRiD, 516 images, same model and thresholds): QWK 0.733 (0.691-0.769), referable-DR sensitivity 65.9% (60.8-71.0%) at specificity 96.9% (94.3-99.0%). The model under-grades photos from a new clinic and camera.** See [External validation (IDRiD)](#external-validation-idrid).
+
+**v2 (Phase 7, CORN ordinal head, not in the demo): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The CIs overlap with v1's.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
 
 APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers from [metrics_idrid.json](metrics_idrid.json) (aggregates only).
 
@@ -146,7 +148,66 @@ The 2x2 from [plan.md](plan.md) (Phase 7) tested two candidate fixes for v1's we
 - **CORN beats MSE** on val by 0.035 QWK, about 5 seed SDs, and roughly doubles grade-4 recall. **Ben Graham** hurts MSE and makes no real difference for CORN.
 - **The selection rule picked CORN with Ben Graham off.** The rule was fixed before any run: highest mean val QWK; recipes within 0.01 count as tied and grade-4 recall decides. Both CORN recipes tied on QWK, and grade-4 recall chose Ben Graham off. The checkpoint that gets the reads is its median-QWK seed, `corn_bgoff_s44` (epoch 8, val QWK 0.915).
 - **Reproducibility check:** the MSE / Ben Graham off / seed 42 run reproduced v1's val numbers exactly (epoch 12, val QWK 0.878).
-- **Still to come:** `corn_bgoff_s44` is read once on the APTOS test split (the project's second test read) and once on IDRiD, with nothing tuned. Those results will be added here next to v1's.
+- **Then:** `corn_bgoff_s44` was read once on the APTOS test split and once on IDRiD, with nothing tuned. See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
+
+## Phase 7: v2 vs v1 (APTOS test and IDRiD)
+
+The demo and the published HF weights stay on v1. v2 numbers come from [metrics_test_v2.json](metrics_test_v2.json) and [metrics_idrid_v2.json](metrics_idrid_v2.json) (aggregates only).
+
+### How v2 was picked
+
+- **Grid:** the 2x2 above, loss {MSE, CORN} × Ben Graham {off, on}, 3 seeds each, scored on the APTOS **val** split only. The test split and IDRiD were not used for any choice.
+- **Rule fixed in advance:** the rule was written into [plan.md](plan.md) (Phase 7) and committed before any run. It takes the highest mean val QWK, and recipes within 0.01 of it count as tied. Among tied recipes, mean val grade-4 recall decides. The recipe's median-QWK seed becomes the checkpoint, so the luckiest seed is not the one tested. The rule is applied by code (`dr_grade.grid.select_recipe`).
+- **Result:** the two CORN recipes tied on val QWK (0.913 and 0.910). Grade-4 recall (48% vs 31%) chose **CORN, Ben Graham off**. Its median seed is **`corn_bgoff_s44`** (epoch 8, val QWK 0.915).
+- **Decoding:** v2 uses CORN's count rule (grade = number of k with P(grade > k) > 0.5), fixed before the grid. Nothing was tuned on val, test or IDRiD. v1 keeps its pre-registered val-tuned thresholds. Its default-threshold QWK is listed as well.
+
+### Run
+
+- **Where:** one Kaggle notebook run ([notebooks/evaluate_v2_kaggle.ipynb](../notebooks/evaluate_v2_kaggle.ipynb)) from commit `9f7a2c1` (merge of PR #16), 2026-12-18, **on CPU** (418 s for APTOS test, 205 s for IDRiD). This was the project's second and last APTOS test read; the first was v1 in Phase 4.
+- **Guards (passed):**
+  - Guard 1: no v2 test metrics in the repo yet.
+  - Guard 2: exactly one `corn_bgoff_s44/best.pt` was attached, with sha256 `7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551`. That is the hash recorded from the grid output, and both metrics files record it.
+  - The grid's `selection.json` named the same run.
+- **Pipeline check (passed):** val QWK re-scored at 0.9173 vs 0.9150 in the checkpoint (difference 0.0023, tolerance 0.01). Training scored val with fp16 autocast on GPU, and this run used fp32 on CPU.
+- **IDRiD:** all 516 images, same mirror and commit as Phase 6 (`6dc04fe`).
+- **Confidence intervals:** 95% percentile bootstrap, 2,000 resamples, seed 42, as before.
+
+### Results
+
+| Metric | APTOS test v1 | APTOS test v2 | IDRiD v1 | IDRiD v2 |
+|---|---:|---:|---:|---:|
+| QWK | 0.872 (0.842-0.895) | **0.892** (0.863-0.916) | 0.733 (0.691-0.769) | **0.726** (0.677-0.768) |
+| Accuracy (5-class) | 70.2% (66.4-74.0%) | **82.0%** (78.7-85.1%) | 51.6% (47.3-55.6%) | **50.4%** (45.9-54.7%) |
+| Within one grade | 96.5% | **95.8%** | 86.6% | **89.5%** |
+| Referable DR sensitivity (grade >= 2) | 91.0% (87.1-94.6%) | **90.1%** (85.6-93.7%) | 65.9% (60.8-71.0%) | **74.3%** (69.4-79.0%) |
+| Referable DR specificity (grade >= 2) | 92.0% (89.1-95.0%) | **93.6%** (90.7-96.2%) | 96.9% (94.3-99.0%) | **96.9%** (94.4-99.0%) |
+| Referable TP / FN / FP / TN | 203 / 20 / 26 / 301 | 201 / 22 / 21 / 306 | 213 / 110 / 6 / 187 | 240 / 83 / 6 / 187 |
+| QWK, v1 at default thresholds | 0.872 | | 0.713 | |
+
+| Recall by grade | APTOS test v1 | APTOS test v2 | IDRiD v1 | IDRiD v2 |
+|---|---:|---:|---:|---:|
+| 0 No DR | 95.2% (92.4-97.7%) | 97.8% (95.9-99.3%) | 87.5% (82.4-92.4%) | 70.2% (63.4-77.1%) |
+| 1 Mild | 35.7% (24.0-49.0%) | 53.6% (40.0-66.7%) | 32.0% (13.6-52.0%) | 48.0% (27.3-68.4%) |
+| 2 Moderate | 52.7% (44.7-60.7%) | 82.7% (76.3-88.3%) | 36.9% (30.1-44.2%) | 55.4% (47.9-63.4%) |
+| 3 Severe | 48.3% (29.6-66.7%) | 31.0% (14.7-48.1%) | 40.9% (30.5-51.3%) | 22.6% (14.0-31.2%) |
+| 4 Proliferative DR | 34.1% (20.0-48.8%) | 52.3% (37.3-66.7%) | 17.7% (8.2-27.9%) | 25.8% (15.4-37.0%) |
+
+Grade counts: APTOS test 271 / 56 / 150 / 29 / 44, IDRiD 168 / 25 / 168 / 93 / 62.
+
+| IDRiD QWK by source folder | v1 | v2 |
+|---|---:|---:|
+| IDRiD train folder (n = 413) | 0.763 (0.721-0.800) | 0.742 (0.689-0.791) |
+| IDRiD test folder (n = 103) | 0.604 (0.474-0.716) | 0.662 (0.549-0.753) |
+
+### What it shows
+
+- **The confidence intervals overlap.** v1's and v2's CIs overlap for QWK, referable sensitivity and referable specificity, on both APTOS test and IDRiD. On these images, v2 is not clearly better than v1 on the headline metrics. The CIs don't overlap only for APTOS accuracy, moderate (grade 2) recall on both sets, and IDRiD no-DR (grade 0) recall, which got worse.
+- **The overlap check is rough.** Each interval was bootstrapped on its own, but both models scored the same images. A paired bootstrap of the difference would be tighter. It was not computed.
+- **APTOS test: v2 fixes v1's severe over-call.** v1 predicted grade 3 for 88 images, and v2 predicts it for 18 (29 are truly severe). This moves moderate recall from 52.7% to 82.7% and accuracy from 70.2% to 82.0%. Severe recall drops from 48.3% to 31.0%. Grade-4 recall rises from 34.1% to 52.3%, the gain the grid was looking for, but its CIs overlap. Referable sensitivity and specificity barely change.
+- **IDRiD: same QWK, more referable eyes flagged.** Sensitivity rises from 65.9% to 74.3% (83 misses instead of 110), and specificity is unchanged at 96.9%. The QWK CIs overlap almost completely (0.733 vs 0.726).
+- **IDRiD: the under-grading remains.** 195 of v2's 256 errors (76%) are below the true grade; for v1 it was 82%. The pattern has moved, though. v2 calls 44 of 168 no-DR images mild, so grade-0 recall falls from 87.5% to 70.2%. These are still not referable, so specificity does not change. Severe recall falls from 40.9% to 22.6%.
+- **IDRiD source folders:** v2 scores 0.742 on IDRiD's train folder and 0.662 on its test folder, against 0.763 and 0.604 for v1. The test-folder gap is smaller, but on 103 images the CIs are wide and overlap.
+- **Bottom line:** the CORN head helps on APTOS in ways that show up in grade-level metrics (accuracy, moderate and proliferative recall). It does not close the gap to a new clinic and camera. IDRiD QWK is unchanged, and the gain in sensitivity there sits inside overlapping CIs.
 
 ## Limitations
 

@@ -1,0 +1,157 @@
+{
+  "split": "test",
+  "n": 550,
+  "qwk": {
+    "value": 0.89165627586785,
+    "ci95": [
+      0.862976430018498,
+      0.9164150988402288
+    ]
+  },
+  "accuracy": {
+    "value": 0.82,
+    "ci95": [
+      0.7872727272727272,
+      0.850909090909091
+    ]
+  },
+  "per_class_recall": {
+    "0": {
+      "name": "No DR",
+      "n": 271,
+      "value": 0.977859778597786,
+      "ci95": [
+        0.9590148642035723,
+        0.9928321812596006
+      ]
+    },
+    "1": {
+      "name": "Mild",
+      "n": 56,
+      "value": 0.5357142857142857,
+      "ci95": [
+        0.4,
+        0.6667808219178075
+      ]
+    },
+    "2": {
+      "name": "Moderate",
+      "n": 150,
+      "value": 0.8266666666666667,
+      "ci95": [
+        0.7634997497497498,
+        0.8831192530097639
+      ]
+    },
+    "3": {
+      "name": "Severe",
+      "n": 29,
+      "value": 0.3103448275862069,
+      "ci95": [
+        0.14695378151260524,
+        0.48148148148148145
+      ]
+    },
+    "4": {
+      "name": "Proliferative DR",
+      "n": 44,
+      "value": 0.5227272727272727,
+      "ci95": [
+        0.3725376196990424,
+        0.6666666666666666
+      ]
+    }
+  },
+  "referable_dr": {
+    "definition": "grade >= 2",
+    "sensitivity": {
+      "value": 0.9013452914798207,
+      "ci95": [
+        0.8558942129902829,
+        0.9372197309417041
+      ]
+    },
+    "specificity": {
+      "value": 0.9357798165137615,
+      "ci95": [
+        0.9068201009551332,
+        0.9617857743242991
+      ]
+    },
+    "tp": 201,
+    "fn": 22,
+    "tn": 306,
+    "fp": 21
+  },
+  "confusion_matrix": [
+    [
+      265,
+      5,
+      1,
+      0,
+      0
+    ],
+    [
+      6,
+      30,
+      20,
+      0,
+      0
+    ],
+    [
+      0,
+      17,
+      124,
+      4,
+      5
+    ],
+    [
+      0,
+      1,
+      14,
+      9,
+      5
+    ],
+    [
+      0,
+      4,
+      12,
+      5,
+      23
+    ]
+  ],
+  "bootstrap": {
+    "n_resamples": 2000,
+    "seed": 42,
+    "method": "percentile"
+  },
+  "decoding": {
+    "loss": "corn",
+    "mode": "fixed",
+    "rule": "CORN count rule: grade = number of k with P(grade > k) > 0.5"
+  },
+  "thresholds": null,
+  "qwk_default_thresholds": 0.894595854955379,
+  "val_check": {
+    "qwk_training_decoding": 0.9173084701114059,
+    "expected_qwk_training": 0.9149791312413047,
+    "qwk_reported_decoding": 0.9173084701114059,
+    "expected_qwk_reported": null
+  },
+  "checkpoint": {
+    "sha256": "7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551",
+    "epoch": 8,
+    "loss": "corn",
+    "model_name": "efficientnet_b0",
+    "image_size": 512,
+    "ben_graham": false
+  },
+  "device": "cpu",
+  "git_commit": "9f7a2c1f9d6376f3866fbb9b7a270439c8db2aa5",
+  "gradcam": {
+    "layer": "bn2",
+    "n_correct": 5,
+    "n_wrong": 5
+  },
+  "seconds": 418.4
+}

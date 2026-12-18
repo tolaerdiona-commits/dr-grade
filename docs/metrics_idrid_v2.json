@@ -1,0 +1,189 @@
+{
+  "split": "IDRiD",
+  "n": 516,
+  "qwk": {
+    "value": 0.7262410577327705,
+    "ci95": [
+      0.6765976252309426,
+      0.7679561785097074
+    ]
+  },
+  "accuracy": {
+    "value": 0.5038759689922481,
+    "ci95": [
+      0.45930232558139533,
+      0.5465116279069767
+    ]
+  },
+  "per_class_recall": {
+    "0": {
+      "name": "No DR",
+      "n": 168,
+      "value": 0.7023809523809523,
+      "ci95": [
+        0.6337209302325582,
+        0.7710973523724527
+      ]
+    },
+    "1": {
+      "name": "Mild",
+      "n": 25,
+      "value": 0.48,
+      "ci95": [
+        0.2727272727272727,
+        0.6842105263157895
+      ]
+    },
+    "2": {
+      "name": "Moderate",
+      "n": 168,
+      "value": 0.5535714285714286,
+      "ci95": [
+        0.47852093891704456,
+        0.6335448866098512
+      ]
+    },
+    "3": {
+      "name": "Severe",
+      "n": 93,
+      "value": 0.22580645161290322,
+      "ci95": [
+        0.1401768666465682,
+        0.31184475806451606
+      ]
+    },
+    "4": {
+      "name": "Proliferative DR",
+      "n": 62,
+      "value": 0.25806451612903225,
+      "ci95": [
+        0.15381355932203397,
+        0.3698630136986301
+      ]
+    }
+  },
+  "referable_dr": {
+    "definition": "grade >= 2",
+    "sensitivity": {
+      "value": 0.7430340557275542,
+      "ci95": [
+        0.6943480955428897,
+        0.7901666749713487
+      ]
+    },
+    "specificity": {
+      "value": 0.9689119170984456,
+      "ci95": [
+        0.9435001598976654,
+        0.99
+      ]
+    },
+    "tp": 240,
+    "fn": 83,
+    "tn": 187,
+    "fp": 6
+  },
+  "confusion_matrix": [
+    [
+      118,
+      44,
+      4,
+      0,
+      2
+    ],
+    [
+      13,
+      12,
+      0,
+      0,
+      0
+    ],
+    [
+      11,
+      59,
+      93,
+      2,
+      3
+    ],
+    [
+      0,
+      9,
+      57,
+      21,
+      6
+    ],
+    [
+      1,
+      3,
+      21,
+      21,
+      16
+    ]
+  ],
+  "bootstrap": {
+    "n_resamples": 2000,
+    "seed": 42,
+    "method": "percentile"
+  },
+  "within_one_grade": 0.8953488372093024,
+  "decoding": {
+    "loss": "corn",
+    "mode": "fixed",
+    "rule": "CORN count rule: grade = number of k with P(grade > k) > 0.5"
+  },
+  "thresholds": null,
+  "qwk_default_thresholds": 0.7247290250554669,
+  "mean_score_by_grade": {
+    "0": 0.4123525023460388,
+    "1": 0.5152316093444824,
+    "2": 1.6345083713531494,
+    "3": 2.322312355041504,
+    "4": 2.7428267002105713
+  },
+  "by_source_split": {
+    "test": {
+      "n": 103,
+      "qwk": {
+        "value": 0.6621961932650073,
+        "ci95": [
+          0.5494595475967446,
+          0.7532411516213984
+        ]
+      },
+      "accuracy": 0.42718446601941745
+    },
+    "train": {
+      "n": 413,
+      "qwk": {
+        "value": 0.741586818633525,
+        "ci95": [
+          0.6885945780310113,
+          0.790601853006015
+        ]
+      },
+      "accuracy": 0.5230024213075061
+    }
+  },
+  "model": {
+    "model_name": "efficientnet_b0",
+    "image_size": 512,
+    "ben_graham": false,
+    "epoch": 8,
+    "val_qwk": 0.9149791312413047,
+    "loss": "corn",
+    "sha256": "7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551"
+  },
+  "provenance": {
+    "data": {
+      "repo": "amin-nejad/idrid-disease-grading",
+      "revision": "6dc04fe342e1051f1e289a7d902359b4140d50e8",
+      "citation": "P. Porwal, S. Pachade, R. Kamble, M. Kokare, G. Deshmukh, V. Sahasrabuddhe, F. Meriaudeau. Indian Diabetic Retinopathy Image Dataset (IDRiD). IEEE Dataport, 2018. doi:10.21227/H25W98. CC BY 4.0."
+    },
+    "weights": {
+      "path": "/kaggle/input/4retina/phase7/corn_bgoff_s44/best.pt"
+    }
+  },
+  "device": "cpu",
+  "git_commit": "9f7a2c1f9d6376f3866fbb9b7a270439c8db2aa5",
+  "seconds": 205.3
+}
