@@ -17,9 +17,9 @@ Grades diabetic retinopathy (0-4) from a retina photo and shows where the model 
 
 The model runs in your browser (onnxruntime-web), so photos are never uploaded. The demo uses the v2 weights, pinned to one model revision. v1 stays available under the model repo's `v1` tag.
 
-![Demo: a normal fundus photo graded 0 (No DR) in 0.6 s, with the Grad-CAM overlay (v1 screenshot)](docs/assets/demo.jpg)
+![Demo (v2): the Wikimedia "Diabetic retinopathy" example graded 2 (Moderate), expected grade 1.80, with P(grade > k) and the Grad-CAM overlay](docs/assets/demo.jpg)
 
-<sub>Example photos in the screenshot: *Normal left eye* by Mikael Häggström (CC0), *Diabetic retinopathy* from Hao S. et al. (2022), PLoS One 17(10): e0275983 (CC BY 4.0), *Proliferative retinopathy* by the National Eye Institute (public domain), all via Wikimedia Commons. None are from the training data.</sub>
+<sub>The screenshot shows v2 grading the Wikimedia *Diabetic retinopathy* example (Hao S. et al. 2022, CC BY 4.0). Example photos in the screenshot: *Normal left eye* by Mikael Häggström (CC0), *Diabetic retinopathy* from Hao S. et al. (2022), PLoS One 17(10): e0275983 (CC BY 4.0), *Proliferative retinopathy* by the National Eye Institute (public domain), all via Wikimedia Commons. None are from the training data.</sub>
 
 **Weights and model card:** [huggingface.co/erdionatola/dr-grade-efficientnet-b0](https://huggingface.co/erdionatola/dr-grade-efficientnet-b0) (CC BY-NC 4.0, because the APTOS training data is for non-commercial use only).
 

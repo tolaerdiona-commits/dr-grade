@@ -226,7 +226,7 @@
   4. Space commit 5894193: the demo pinned to 4980f1a, with the v2 Space README. The live page loads the model from 4980f1a and grades the three photos 0 / 2 / 1 with the P(grade > k) line, with no page errors.
 - Model card, Space README and repo README now give the v1 vs v2 tables, the paired bootstrap and the caveat: on IDRiD, v2 calls 44 of 168 healthy eyes mild (grade-0 recall 70.2% vs 87.5%), while referable specificity is unchanged (96.9%).
 - No APTOS photos or labels were uploaded: the model repo holds weights, config (aggregate test headline) and the card; the Space holds code and the Wikimedia photos.
-- Not updated: `docs/assets/demo.jpg` is still the v1 screenshot (its caption now says so).
+- `docs/assets/demo.jpg` replaced (2026-12-18) by a v2 screenshot of the live demo grading the Wikimedia *Diabetic retinopathy* example (2 · Moderate, expected grade 1.80): 541x921 JPEG, 100 KB, no EXIF/ICC/text metadata.
 
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
