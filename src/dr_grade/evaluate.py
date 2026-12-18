@@ -100,6 +100,46 @@ def bootstrap_ci(
     return cis
 
 
+def paired_bootstrap_diff(
+    y_true, pred_a, pred_b, n_boot: int = 10_000, seed: int = 0, level: float = 0.95
+) -> dict[str, dict[str, float | list[float]]]:
+    """Paired percentile bootstrap of `grade_metrics(b) - grade_metrics(a)`.
+
+    Both models are scored on the same images, so each resample of image indices is
+    applied to both, and the CI is taken over the per-resample differences. Returns, per
+    metric key, the two point values, their difference and the difference's CI.
+    """
+    y_true, pred_a, pred_b = (np.asarray(v, int) for v in (y_true, pred_a, pred_b))
+    if not len(y_true) == len(pred_a) == len(pred_b):
+        raise ValueError("y_true, pred_a and pred_b must have the same length")
+    point_a, point_b = grade_metrics(y_true, pred_a), grade_metrics(y_true, pred_b)
+    rng = np.random.default_rng(seed)
+    diffs: dict[str, list[float]] = defaultdict(list)
+    for _ in range(n_boot):
+        idx = rng.integers(0, len(y_true), len(y_true))
+        a, b = grade_metrics(y_true[idx], pred_a[idx]), grade_metrics(y_true[idx], pred_b[idx])
+        for key in a:
+            diffs[key].append(b[key] - a[key])
+    alpha = (1 - level) / 2
+    out = {}
+    for key, values in diffs.items():
+        arr = np.asarray(values, dtype=float)
+        arr = arr[~np.isnan(arr)]  # a resample without any image of a grade
+        ci = (
+            [float(np.quantile(arr, alpha)), float(np.quantile(arr, 1 - alpha))]
+            if arr.size
+            else [math.nan, math.nan]
+        )
+        out[key] = {
+            "a": point_a[key],
+            "b": point_b[key],
+            "diff": point_b[key] - point_a[key],
+            "ci95": ci,
+            "n_resamples": int(arr.size),
+        }
+    return out
+
+
 def summarize(y_true, y_pred, n_boot: int = 2000, seed: int = 42) -> dict:
     """Nested, JSON-ready metrics with 95% CIs (aggregates only, no per-image data)."""
     y_true, y_pred = np.asarray(y_true, int), np.asarray(y_pred, int)

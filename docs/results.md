@@ -6,7 +6,7 @@
 
 **On an external dataset (IDRiD, 516 images, same model and thresholds): QWK 0.733 (0.691-0.769), referable-DR sensitivity 65.9% (60.8-71.0%) at specificity 96.9% (94.3-99.0%). The model under-grades photos from a new clinic and camera.** See [External validation (IDRiD)](#external-validation-idrid).
 
-**v2 (Phase 7, CORN ordinal head, not in the demo): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The CIs overlap with v1's.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
+**v2 (Phase 7, CORN ordinal head, not in the demo): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The paired v2 − v1 QWK difference includes 0 on both sets.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
 
 APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers from [metrics_idrid.json](metrics_idrid.json) (aggregates only).
 
@@ -199,15 +199,41 @@ Grade counts: APTOS test 271 / 56 / 150 / 29 / 44, IDRiD 168 / 25 / 168 / 93 / 6
 | IDRiD train folder (n = 413) | 0.763 (0.721-0.800) | 0.742 (0.689-0.791) |
 | IDRiD test folder (n = 103) | 0.604 (0.474-0.716) | 0.662 (0.549-0.753) |
 
+### Paired comparison
+
+Both models scored the same images. So instead of comparing two separate CIs, the v2 − v1 difference is bootstrapped directly.
+- **Method:** 10,000 resamples of image ids, seed 0. Each resample is applied to both models, and the CI is the 2.5th-97.5th percentile of the differences.
+- **Inputs:** the saved per-image predictions of the four reads above. Nothing was re-run, and the test split and IDRiD were not read again.
+- **Script:** [scripts/paired_bootstrap.py](../scripts/paired_bootstrap.py). The prediction files stay off the repo (rule 7.B for APTOS).
+- **Check:** both predictions files reproduce the committed point metrics, and the ids and labels match one-to-one (550 and 516 images).
+
+| v2 − v1 (95% paired CI) | APTOS test | IDRiD |
+|---|---:|---:|
+| QWK | +0.020 (−0.008 to +0.051) | −0.006 (−0.052 to +0.037) |
+| Accuracy | **+11.8 pts (+7.8 to +15.6)** | −1.2 pts (−5.8 to +3.5) |
+| Referable sensitivity | −0.9 pts (−5.6 to +3.9) | **+8.4 pts (+3.6 to +13.2)** |
+| Referable specificity | +1.5 pts (−1.2 to +4.1) | 0.0 pts (−2.6 to +2.6) |
+| Recall, grade 0 | **+2.6 pts (+0.4 to +5.1)** | **−17.3 pts (−23.5 to −11.1)** |
+| Recall, grade 4 | **+18.2 pts (+5.1 to +31.7)** | +8.1 pts (−4.1 to +20.3) |
+
+Bold: the 95% CI excludes 0.
+- **QWK:** the difference includes 0 on both sets.
+- **APTOS test:** v2 is better on accuracy, grade-0 recall and grade-4 recall.
+- **IDRiD:** v2 is better on referable sensitivity and worse on grade-0 recall.
+- **Paired vs separate CIs:** three of these differences exclude 0 although the two separate CIs overlap: APTOS grade-0 and grade-4 recall, and IDRiD sensitivity.
+- **Caveats:**
+  - This analysis was added after the reads.
+  - It reports 12 intervals with no correction for multiple comparisons.
+  - None of these comparisons was pre-registered. APTOS grade-4 recall comes closest to a stated aim: the grid was meant to fix it, and it was the tie-breaker. Read the rest as descriptive.
+
 ### What it shows
 
-- **The confidence intervals overlap.** v1's and v2's CIs overlap for QWK, referable sensitivity and referable specificity, on both APTOS test and IDRiD. On these images, v2 is not clearly better than v1 on the headline metrics. The CIs don't overlap only for APTOS accuracy, moderate (grade 2) recall on both sets, and IDRiD no-DR (grade 0) recall, which got worse.
-- **The overlap check is rough.** Each interval was bootstrapped on its own, but both models scored the same images. A paired bootstrap of the difference would be tighter. It was not computed.
-- **APTOS test: v2 fixes v1's severe over-call.** v1 predicted grade 3 for 88 images, and v2 predicts it for 18 (29 are truly severe). This moves moderate recall from 52.7% to 82.7% and accuracy from 70.2% to 82.0%. Severe recall drops from 48.3% to 31.0%. Grade-4 recall rises from 34.1% to 52.3%, the gain the grid was looking for, but its CIs overlap. Referable sensitivity and specificity barely change.
-- **IDRiD: same QWK, more referable eyes flagged.** Sensitivity rises from 65.9% to 74.3% (83 misses instead of 110), and specificity is unchanged at 96.9%. The QWK CIs overlap almost completely (0.733 vs 0.726).
+- **Headline QWK: no clear difference.** v1's and v2's separate CIs overlap for QWK, referable sensitivity and referable specificity, on both APTOS test and IDRiD. The paired CI of the QWK difference includes 0 on both sets (APTOS +0.020, IDRiD −0.006). The separate CIs don't overlap only for APTOS accuracy, moderate (grade 2) recall on both sets, and IDRiD no-DR (grade 0) recall, which got worse.
+- **APTOS test: v2 fixes v1's severe over-call.** v1 predicted grade 3 for 88 images, and v2 predicts it for 18 (29 are truly severe). This moves moderate recall from 52.7% to 82.7% and accuracy from 70.2% to 82.0%. Severe recall drops from 48.3% to 31.0%. Grade-4 recall rises from 34.1% to 52.3%, the gain the grid was looking for. The separate CIs overlap, but the paired difference (+18.2 pts, +5.1 to +31.7) excludes 0. Referable sensitivity and specificity barely change.
+- **IDRiD: same QWK, more referable eyes flagged.** Sensitivity rises from 65.9% to 74.3% (83 misses instead of 110). The paired difference is +8.4 pts (+3.6 to +13.2). Specificity is unchanged at 96.9%. The QWK CIs overlap almost completely (0.733 vs 0.726).
 - **IDRiD: the under-grading remains.** 195 of v2's 256 errors (76%) are below the true grade; for v1 it was 82%. The pattern has moved, though. v2 calls 44 of 168 no-DR images mild, so grade-0 recall falls from 87.5% to 70.2%. These are still not referable, so specificity does not change. Severe recall falls from 40.9% to 22.6%.
 - **IDRiD source folders:** v2 scores 0.742 on IDRiD's train folder and 0.662 on its test folder, against 0.763 and 0.604 for v1. The test-folder gap is smaller, but on 103 images the CIs are wide and overlap.
-- **Bottom line:** the CORN head helps on APTOS in ways that show up in grade-level metrics (accuracy, moderate and proliferative recall). It does not close the gap to a new clinic and camera. IDRiD QWK is unchanged, and the gain in sensitivity there sits inside overlapping CIs.
+- **Bottom line:** the CORN head helps on APTOS in ways that show up in grade-level metrics (accuracy, moderate and proliferative recall). It does not close the gap to a new clinic and camera. IDRiD QWK is unchanged. Referable sensitivity there is higher (paired CI excludes 0), but grade-0 recall is clearly lower.
 
 ## Limitations
 
@@ -227,3 +253,4 @@ Grade counts: APTOS test 271 / 56 / 150 / 29 / 44, IDRiD 168 / 25 / 168 / 93 / 6
 2. Or locally: `uv run python scripts/evaluate.py --checkpoint best.pt --data-dir data/raw --out-dir outputs/eval` (needs all train images).
 3. Redraw the confusion matrix from the metrics: `uv run python scripts/plot_results.py --metrics docs/metrics_test.json --out-dir docs/assets`.
 4. IDRiD external validation (CPU, ~2 min, downloads ~200 MB of IDRiD plus the pinned v1 weights): `uv sync --group data && uv run python scripts/evaluate_idrid.py --out-dir outputs/eval_idrid`. Writes `metrics.json` (copied to `docs/metrics_idrid.json`), `confusion_matrix.png` (copied to `docs/assets/confusion_matrix_idrid.png`) and per-image `predictions.csv` (kept in `outputs/`).
+5. Paired v2 − v1 comparison from saved predictions (no model, no images): `uv run python scripts/paired_bootstrap.py --pair aptos_test <v1 predictions.csv> <v2 predictions.csv> --pair idrid <v1 IDRiD predictions.csv> <v2 IDRiD predictions.csv>`. The v1 APTOS and both v2 prediction files are Kaggle notebook outputs and are not in the repo.
