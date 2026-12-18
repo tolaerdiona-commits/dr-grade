@@ -6,7 +6,7 @@
 
 **On an external dataset (IDRiD, 516 images, same model and thresholds): QWK 0.733 (0.691-0.769), referable-DR sensitivity 65.9% (60.8-71.0%) at specificity 96.9% (94.3-99.0%). The model under-grades photos from a new clinic and camera.** See [External validation (IDRiD)](#external-validation-idrid).
 
-**v2 (Phase 7, CORN ordinal head, not in the demo): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The paired v2 − v1 QWK difference includes 0 on both sets.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
+**v2 (Phase 7, CORN ordinal head; the demo and the published weights since 2026-12-18): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The paired v2 − v1 QWK difference includes 0 on both sets.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
 
 APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers from [metrics_idrid.json](metrics_idrid.json) (aggregates only).
 
@@ -152,7 +152,7 @@ The 2x2 from [plan.md](plan.md) (Phase 7) tested two candidate fixes for v1's we
 
 ## Phase 7: v2 vs v1 (APTOS test and IDRiD)
 
-The demo and the published HF weights stay on v1. v2 numbers come from [metrics_test_v2.json](metrics_test_v2.json) and [metrics_idrid_v2.json](metrics_idrid_v2.json) (aggregates only).
+Since 2026-12-18 the demo and the published HF weights are v2. v1 stays available under the model repo's `v1` tag. v2 numbers come from [metrics_test_v2.json](metrics_test_v2.json) and [metrics_idrid_v2.json](metrics_idrid_v2.json) (aggregates only).
 
 ### How v2 was picked
 
