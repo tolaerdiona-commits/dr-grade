@@ -37,7 +37,7 @@
           <div id="grade" class="grade"></div>
         </div>
         <div>
-          <div class="label">Score (before rounding)</div>
+          <div id="score-label" class="label">Score</div>
           <div id="score" class="score"></div>
         </div>
       </div>
@@ -46,6 +46,7 @@
         <div id="marker" class="marker"></div>
         <div class="scale-labels"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span></div>
       </div>
+      <p id="probs" class="probs" hidden></p>
       <div class="images">
         <figure><canvas id="input"></canvas><figcaption>Model input (cropped, padded, resized)</figcaption></figure>
         <figure><canvas id="overlay"></canvas><figcaption>Grad-CAM: blue regions pushed the score up</figcaption></figure>
@@ -54,7 +55,7 @@
 
     <section class="about">
       <h2>About</h2>
-      <p id="about">EfficientNet-B0 with a regression head, trained on APTOS 2019.</p>
+      <p id="about">EfficientNet-B0 trained on APTOS 2019.</p>
       <p>Trained on one population and camera setup (rural screening clinics in India).
         Photos from other cameras, phone pictures or non-fundus images give meaningless grades:
         the model always returns a grade. For grade 0 the heatmap can be empty, because nothing pushes the score up.</p>

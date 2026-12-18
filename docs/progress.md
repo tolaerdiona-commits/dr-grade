@@ -201,9 +201,35 @@
     - CI excludes 0 on IDRiD: referable sensitivity +8.4 pts, grade-0 recall −17.3 pts.
     - Table in docs/results.md. Prediction CSVs not committed.
 
+### Phase 7: demo and HF model switched to v2 - 2026-12-18
+- Decision (user): publish v2 (`corn_bgoff_s44`) as the HF model and the demo model, and keep v1 reachable.
+- Export: `Predictor.export_onnx` now supports CORN.
+  - The Grad-CAM channel weights are sum_k (dS/dz_k) W[k, c], with the closed-form derivative of the expected grade: dS/dz_j = (1 - s_j) * sum_{k>=j} P_k.
+  - The graph adds a `cumprobs` output.
+  - cumprod is unrolled and the suffix sum is a triangular matmul, because the ONNX exporter does not convert cumprod or flip.
+- Grid-era CORN checkpoints have no decoding marker, so `from_checkpoint` now registers `fixed`.
+- `publish_hf.py model --metrics` defaults to `docs/metrics_test_v2.json`.
+- Demo:
+  - CORN decoding in JS (`cornGrade`: the count of P(grade > k) > 0.5).
+  - A line under the scale shows the four probabilities, because the expected grade and the count-rule grade can disagree (the proliferative example: expected grade 1.73, graded 1).
+  - The model is pinned to a model-repo commit instead of `main`.
+- Export check on the three Wikimedia example photos (not APTOS), PyTorch checkpoint vs safetensors vs ONNX (Python) vs the staged page in headless Chromium:
+  - grades agree (0 / 2 / 1; v1 gave 0 / 0 / 1);
+  - safetensors matches exactly;
+  - ONNX score and P(grade > k) are within 1e-5, and ONNX Grad-CAM within 6e-5 of backward-pass Grad-CAM;
+  - browser score within 3e-5.
+- Tests: CORN ONNX parity (4 seeds) and the headless-browser smoke test for both heads. 114 pass.
+- HF steps, each checked before the next:
+  1. Tag `v1` on `erdionatola/dr-grade-efficientnet-b0` at 3ba0037 (v1 weights + IDRiD card). It resolves to 3ba0037, and its weights are v1's.
+  2. Space commit 63dd2a0: the new demo code pinned to 3ba0037 (v1), with the old Space README. The live page loaded v1 from 3ba0037 and graded the three photos with v1's scores (0.0365 / 0.3632 / 1.1029). This kept the live demo working while the model's `main` changed.
+  3. Model commit 4980f1a: v2 weights, ONNX, config (`loss: corn`, `decoding: fixed`) and the v2 card. The downloaded files are identical to the staged ones and predict exactly like the checkpoint; `v1` is unchanged.
+  4. Space commit 5894193: the demo pinned to 4980f1a, with the v2 Space README. The live page loads the model from 4980f1a and grades the three photos 0 / 2 / 1 with the P(grade > k) line, with no page errors.
+- Model card, Space README and repo README now give the v1 vs v2 tables, the paired bootstrap and the caveat: on IDRiD, v2 calls 44 of 168 healthy eyes mild (grade-0 recall 70.2% vs 87.5%), while referable specificity is unchanged (96.9%).
+- No APTOS photos or labels were uploaded: the model repo holds weights, config (aggregate test headline) and the card; the Space holds code and the Wikimedia photos.
+- Not updated: `docs/assets/demo.jpg` is still the v1 screenshot (its caption now says so).
+
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
-- Pin the demo to a model-repo commit instead of `main`, so a future weights update can't silently change the live demo.
 - An image-quality / "is this a fundus photo" check before grading: the model always returns a grade, even for a cat photo.
 - Dependabot for the pinned onnxruntime-web version (SRI hash must be updated with it).
 - Dependabot for GitHub Actions and uv to keep pinned versions current.

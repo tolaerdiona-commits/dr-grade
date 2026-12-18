@@ -39,7 +39,7 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
   4. The v2 checkpoint is the chosen recipe's run with the **median** val QWK of its 3 seeds (ties: lower seed), so the luckiest seed is not the one tested.
   5. All 12 runs must finish; a failed run is re-run with the same seed before selecting. The rule is implemented and unit-tested in `dr_grade.grid.select_recipe` and applied by the Kaggle notebook; no hand-picking.
 - Then: **one** APTOS test read of the v2 checkpoint (logged as the second test read; the first was Phase 4) and **one** IDRiD read (all 516 images), each with the decoding above, reported next to v1 (v1's pre-registered numbers and its default-threshold numbers). Nothing is tuned on test or IDRiD. Before these reads, `dr_grade.evaluate` and `dr_grade.external` get CORN support in a separate PR (CI green), including the Phase 4 val check.
-- The demo and the HF model repo stay on v1 until the user decides.
+- The demo and the HF model repo stay on v1 until the user decides. Decided 2026-12-18: both switched to v2, and v1 is kept under the model repo tag `v1`.
 - Done when (build): this plan section with the selection rule is merged, CORN unit tests pass, the Kaggle notebook runs all 12 runs and writes one summary CSV, CI is green. Done when (results): the grid summary, the selection and the two reads are logged in docs/progress.md and docs/results.md.
 ## Constraints
 - Dev branch + PR to main, CI green before merge

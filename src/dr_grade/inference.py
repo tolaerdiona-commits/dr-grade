@@ -8,12 +8,16 @@ Weight formats:
   tensors only (no pickle), so loading the published weights cannot run code;
 - `model.onnx` for the browser demo (onnxruntime-web), written by `export_onnx`.
 
-ONNX graph: raw RGB in [0, 255] -> (score, CAM). With global average pooling and a
-linear head, the Grad-CAM channel weights are the head weights divided by H*W, so
-Grad-CAM equals the forward-only CAM relu(sum_c w_c * A_c) after peak scaling. The
-browser therefore gets the same map without a backward pass; a test checks this.
-That shortcut needs a single linear output, so CORN weights (4 outputs, score =
-expected grade, nonlinear in them) cannot be exported for the browser.
+ONNX graph: raw RGB in [0, 255] -> (score, CAM), plus `cumprobs` for CORN. With global
+average pooling and a linear head W, the gradient of the score S with respect to the
+feature map A is (dS/dz)^T W / (H*W) at every position, where z are the head outputs.
+So the Grad-CAM channel weights are sum_k (dS/dz_k) * W[k, c] (the 1/(H*W) cancels in
+the peak scaling), and dS/dz has a closed form:
+- regression: S = z, so dS/dz = 1 and the weights are the head weights (v1);
+- CORN: S = sum_k P_k with P_k = prod_{j<=k} s_j and s_j = sigmoid(z_j), so
+  dS/dz_j = (1 - s_j) * sum_{k>=j} P_k.
+The browser therefore gets the same map as PyTorch Grad-CAM without a backward pass;
+tests check this for both heads.
 
 Decoding follows `dr_grade.heads.make_decoder`: CORN uses its count rule; a regression
 head uses the saved thresholds (`decoding="saved"`, v1) or the fixed 0.5/1.5/2.5/3.5
@@ -99,7 +103,9 @@ class Predictor:
             "model_name": cfg["model_name"],
             "drop_rate": cfg["drop_rate"],
             "loss": loss,
-            "decoding": ckpt.get("decoding"),  # registered rule (None for v1)
+            # The registered rule (None for v1). Phase 7 grid checkpoints predate the
+            # marker; CORN always decodes with its count rule, which Phase 7 calls "fixed".
+            "decoding": ckpt.get("decoding") or ("fixed" if loss == "corn" else None),
             "image_size": cfg["image_size"],
             "ben_graham": cfg["ben_graham"],
             "thresholds": None if saved is None else [float(t) for t in saved],
@@ -133,21 +139,19 @@ class Predictor:
 
     def export_onnx(self, path: str | Path) -> Path:
         """Write the browser model: input `image` (1, 3, S, S) float RGB in [0, 255];
-        outputs `score` (1,) and `cam` (1, S, S) in [0, 1]. Regression weights only."""
-        if self.loss == "corn":
-            raise NotImplementedError(
-                "ONNX export needs a single linear output (forward-only CAM); CORN has 4"
-            )
+        outputs `score` (1,) and `cam` (1, S, S) in [0, 1]. CORN weights also output
+        `cumprobs` (1, K-1) = P(grade > k), which the count rule decodes."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         size = self.image_size
-        wrapper = _CamModel(self.model, self.config["mean"], self.config["std"]).eval()
+        corn = self.loss == "corn"
+        wrapper = _CamModel(self.model, self.config["mean"], self.config["std"], corn).eval()
         torch.onnx.export(
             wrapper,
             (torch.zeros(1, 3, size, size),),
             path,
             input_names=["image"],
-            output_names=["score", "cam"],
+            output_names=["score", "cam", "cumprobs"] if corn else ["score", "cam"],
             external_data=False,  # one self-contained file (~16 MB) for the browser
         )
         return path
@@ -175,27 +179,43 @@ class Predictor:
 
 
 class _CamModel(nn.Module):
-    """Normalisation + model + forward-only CAM, for the ONNX export."""
+    """Normalisation + model + forward-only Grad-CAM, for the ONNX export."""
 
-    def __init__(self, model: nn.Module, mean, std) -> None:
+    def __init__(self, model: nn.Module, mean, std, corn: bool = False) -> None:
         super().__init__()
         if not isinstance(getattr(model, "classifier", None), nn.Linear):
             raise ValueError("CAM export needs a model with a linear `classifier` head")
         if getattr(model.global_pool, "pool_type", "avg") != "avg":
             raise ValueError("CAM export needs global average pooling")
         self.model = model
+        self.corn = corn
         self.register_buffer("mean", torch.tensor(mean).view(1, 3, 1, 1) * 255)
         self.register_buffer("std", torch.tensor(std).view(1, 3, 1, 1) * 255)
 
-    def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
         x = (image - self.mean) / self.std
         feats = self.model.forward_features(x)  # (1, C, h, w), after bn2 + activation
-        score = self.model.forward_head(feats)[:, 0]
-        weight = self.model.classifier.weight[0]
-        cam = torch.relu(torch.einsum("c,bchw->bhw", weight, feats))[:, None]
+        z = self.model.forward_head(feats)  # (1, K)
+        if self.corn:
+            # Unrolled cumprod and a triangular matmul for the suffix sums: the ONNX
+            # exporter does not convert cumprod or flip.
+            s = torch.sigmoid(z)
+            probs = [s[:, :1]]
+            for k in range(1, z.shape[1]):
+                probs.append(probs[-1] * s[:, k : k + 1])
+            cumprobs = torch.cat(probs, dim=1)  # P(grade > k)
+            score = cumprobs.sum(dim=1)  # expected grade
+            k = z.shape[1]
+            tail = cumprobs @ torch.tril(torch.ones(k, k, dtype=z.dtype, device=z.device))
+            dscore_dz = (1 - s) * tail  # tail_j = sum_{k>=j} P_k
+        else:
+            score, dscore_dz = z[:, 0], torch.ones_like(z)
+        weight = dscore_dz @ self.model.classifier.weight  # (1, C) Grad-CAM channel weights
+        cam = torch.relu(torch.einsum("bc,bchw->bhw", weight, feats))[:, None]
         cam = F.interpolate(cam, size=image.shape[-2:], mode="bilinear", align_corners=False)
         peak = cam.amax(dim=(2, 3), keepdim=True)
-        return score, (cam / peak.clamp_min(1e-12))[:, 0]  # all zeros if no positive region
+        cam = (cam / peak.clamp_min(1e-12))[:, 0]  # all zeros if no positive region
+        return (score, cam, cumprobs) if self.corn else (score, cam)
 
 
 def _to_rgb_uint8(img: np.ndarray) -> np.ndarray:

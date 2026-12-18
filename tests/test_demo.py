@@ -70,6 +70,21 @@ def predictor(model_dir) -> Predictor:
     return Predictor.from_pretrained(model_dir)
 
 
+@pytest.fixture(scope="module")
+def corn_model_dir(tmp_path_factory) -> Path:
+    """A staged CORN model (Phase 7 v2 format: 4 outputs, no thresholds, no marker)."""
+    torch.manual_seed(0)
+    cfg = TrainConfig(pretrained=False, image_size=SIZE, loss="corn")
+    model = timm.create_model(cfg.model_name, pretrained=False, num_classes=4)
+    with torch.no_grad():  # spread the grades over the scale on synthetic photos
+        model.classifier.weight.mul_(0.1)
+        model.classifier.bias.copy_(torch.tensor([1.5, 0.5, -0.5, -1.5]))
+    path = tmp_path_factory.mktemp("corn_ckpt") / "best.pt"
+    ckpt = {"model": model.state_dict(), "config": cfg.to_dict(), "epoch": 8, "val_qwk": 0.5}
+    torch.save({**ckpt, "thresholds": None}, path)
+    return stage_model(path, tmp_path_factory.mktemp("hf_corn") / "model")
+
+
 # --- Python inference and export --------------------------------------------------------
 
 
@@ -78,7 +93,8 @@ def test_stage_model(model_dir):
     assert names == ["README.md", CONFIG_FILE, ONNX_FILE, WEIGHTS_FILE]
     config = json.loads((model_dir / CONFIG_FILE).read_text())
     assert config["image_size"] == SIZE and config["thresholds"] == THRESHOLDS
-    assert config["test_metrics"]["qwk"] == pytest.approx(0.8716, abs=1e-4)
+    # default metrics file: docs/metrics_test_v2.json (the published v2)
+    assert config["test_metrics"]["qwk"] == pytest.approx(0.8917, abs=1e-4)
     card = (model_dir / "README.md").read_text()
     assert "Not for clinical use" in card and "license: cc-by-nc-4.0" in card
 
@@ -164,9 +180,11 @@ def test_stage_space(tmp_path):
         assert "aptos" not in (ex["url"] + ex["source"]).lower()
 
 
-@pytest.fixture
-def site(model_dir, tmp_path):
-    """Staged Space + the tiny model under /model/ + one synthetic example, served locally."""
+@pytest.fixture(params=["mse", "corn"])
+def site(request, tmp_path):
+    """Staged Space + a tiny model (regression or CORN) under /model/ + one synthetic
+    example, served locally. Yields the URL, the example and the model's Predictor."""
+    model_dir = request.getfixturevalue("model_dir" if request.param == "mse" else "corn_model_dir")
     root = stage_space(tmp_path / "site", download_examples=False)
     shutil.copytree(model_dir, root / "model")
     (root / "examples").mkdir()
@@ -175,7 +193,7 @@ def site(model_dir, tmp_path):
     handler = functools.partial(QuietHandler, directory=str(root))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_port}", example
+    yield f"http://127.0.0.1:{server.server_port}", example, Predictor.from_pretrained(model_dir)
     server.shutdown()
 
 
@@ -184,10 +202,10 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def test_space_browser_smoke(site, predictor, tmp_path):
+def test_space_browser_smoke(site, tmp_path):
     """Load the page in headless Chromium, grade an upload and an example."""
     sync_api = pytest.importorskip("playwright.sync_api")
-    url, example = site
+    url, example, predictor = site
     photo = fundus(seed=3)
     cv2.imwrite(str(tmp_path / "photo.png"), photo[..., ::-1])
     errors = []
@@ -224,8 +242,11 @@ def test_space_browser_smoke(site, predictor, tmp_path):
 
     assert not errors, errors
     # Browser pipeline (JS preprocessing + ONNX in wasm) matches PyTorch Grad-CAM inference.
-    assert score == pytest.approx(predictor.predict(photo).score, abs=1e-3)
-    assert grade == int(np.digitize(score, THRESHOLDS))
+    expected = predictor.predict(photo)
+    assert score == pytest.approx(expected.score, abs=1e-3)
+    assert grade == expected.grade
+    if predictor.loss == "mse":
+        assert grade == int(np.digitize(score, THRESHOLDS))
     assert label.startswith(f"{grade} · ")
     assert overlay_sum > 0
     assert n_buttons == 1

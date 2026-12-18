@@ -149,6 +149,11 @@ export function applyThresholds(score, thresholds) {
   return thresholds.filter((t) => score >= t).length;
 }
 
+// dr_grade.heads.corn_grades: the number of k with P(grade > k) > 0.5.
+export function cornGrade(cumprobs) {
+  return Array.from(cumprobs).filter((p) => p > 0.5).length;
+}
+
 // dr_grade.plots.overlay_cam: tint blue where the CAM is high. Returns RGBA for a canvas.
 export function overlayCam(img, cam, maxAlpha = 0.75, color = [0x33, 0x8c, 0xed]) {
   const n = img.width * img.height, out = new Uint8ClampedArray(n * 4);

@@ -1,6 +1,6 @@
 """Stage, and optionally upload, the Hugging Face model repo and the demo Space (Phase 5).
 
-python scripts/publish_hf.py model --checkpoint best.pt [--upload]
+python scripts/publish_hf.py model --checkpoint best.pt [--metrics M.json] [--upload]
 python scripts/publish_hf.py space [--upload]
 
 Without --upload only the staging folder is written (default outputs/hf/<target>), so
@@ -23,7 +23,14 @@ SPACE_REPO = "erdionatola/dr-grade"
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["model", "space"])
-    parser.add_argument("--checkpoint", help="Phase 3 best.pt (target: model)")
+    parser.add_argument(
+        "--checkpoint", help="best.pt to publish (target: model; v2 is phase7/corn_bgoff_s44)"
+    )
+    parser.add_argument(
+        "--metrics",
+        default="docs/metrics_test_v2.json",
+        help="test metrics.json whose headline goes into config.json (target: model)",
+    )
     parser.add_argument("--out-dir", help="staging folder (default outputs/hf/<target>)")
     parser.add_argument("--repo-id", help="override the Hub repo id")
     parser.add_argument("--no-examples", action="store_true", help="space: skip examples")
@@ -35,7 +42,7 @@ def main() -> None:
     if args.target == "model":
         if not args.checkpoint:
             parser.error("--checkpoint is required for target 'model'")
-        staged = stage_model(args.checkpoint, out_dir)
+        staged = stage_model(args.checkpoint, out_dir, metrics_json=args.metrics)
         repo_id, repo_type = args.repo_id or MODEL_REPO, "model"
     else:
         staged = stage_space(out_dir, download_examples=not args.no_examples)
