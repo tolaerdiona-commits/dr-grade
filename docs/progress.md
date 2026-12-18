@@ -193,6 +193,13 @@
     - Cell 2 now runs `%cd /tmp` before `rm -rf {CODE_DIR}`, so a re-run does not delete the folder it is in.
     - Guard 1 checks `CODE_DIR/docs/metrics_test_v2.json` instead of a path relative to the working directory. It held this time only because cell 2 had changed into `CODE_DIR`. With the metrics now on main, guard 1 stops any further v2 test read.
   - The demo and the HF model repo stay on v1.
+- Paired bootstrap of v2 − v1 (2026-12-18): no new reads. The inputs are the saved per-image predictions: v1 APTOS test from the Phase 4 Kaggle output (`dr-grade-test-evaluation-grad-cam`), v1 IDRiD from the Phase 6 run (`outputs/eval_idrid/`), and v2 from today's read.
+  - Checks: each file reproduces its committed QWK exactly. Ids and labels match one-to-one (550 and 516 images).
+  - Built: `dr_grade.evaluate.paired_bootstrap_diff` and `scripts/paired_bootstrap.py`, with tests in `tests/test_paired_bootstrap.py`. 10,000 resamples, seed 0.
+  - Result: the QWK difference includes 0 on both sets (APTOS +0.020, IDRiD −0.006).
+    - CI excludes 0 on APTOS test: accuracy +11.8 pts, grade-0 recall +2.6 pts, grade-4 recall +18.2 pts.
+    - CI excludes 0 on IDRiD: referable sensitivity +8.4 pts, grade-0 recall −17.3 pts.
+    - Table in docs/results.md. Prediction CSVs not committed.
 
 ## Ideas
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
@@ -213,4 +220,3 @@
 - Train on several datasets (APTOS + IDRiD train folder + Messidor-2/EyePACS) and keep one site fully held out.
 - Grad-CAM gallery on IDRiD: CC BY 4.0 allows republishing with attribution, so unlike APTOS the heatmaps could live in the repo.
 - External validation on a second set (e.g. Messidor-2) with a different camera and country.
-- Paired bootstrap of the v2 - v1 QWK difference from the existing per-image predictions (no new read). This is tighter than comparing two separate CIs.
