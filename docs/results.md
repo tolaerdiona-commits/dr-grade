@@ -8,6 +8,8 @@
 
 **v2 (Phase 7, CORN ordinal head; the demo and the published weights since 2026-12-18): APTOS test QWK 0.892 (0.863-0.916), IDRiD QWK 0.726 (0.677-0.768). The paired v2 − v1 QWK difference includes 0 on both sets.** See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
 
+**Phase 8 (referable operating point for v2, chosen on val): refer if the expected grade is >= 1.2838. APTOS test sensitivity 95.5% (92.7-98.0%) at specificity 91.7% (88.7-94.6%); IDRiD 81.7% (77.3-85.6%) at 92.7% (89.1-96.2%), short of the 95% target.** See [Phase 8](#phase-8-referable-dr-operating-point-v2).
+
 APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers from [metrics_idrid.json](metrics_idrid.json) (aggregates only).
 
 ## Setup
@@ -237,6 +239,38 @@ Bold: the 95% CI excludes 0.
 - **IDRiD source folders:** v2 scores 0.742 on IDRiD's train folder and 0.662 on its test folder, against 0.763 and 0.604 for v1. The test-folder gap is smaller, but on 103 images the CIs are wide and overlap.
 - **Bottom line:** the CORN head helps on APTOS in ways that show up in grade-level metrics (accuracy, moderate and proliferative recall). It does not close the gap to a new clinic and camera. IDRiD QWK is unchanged. Referable sensitivity there is higher (paired CI excludes 0), but grade-0 recall is clearly lower.
 
+## Phase 8: referable-DR operating point (v2)
+
+Until now, v2's referable decision has been a by-product of its 5-class count rule: refer if the predicted grade is >= 2. Phase 8 instead picks a cutoff on the continuous score for a target sensitivity, as a screening tool would. The rule was committed to [plan.md](plan.md) (Phase 8, commit `e63983e`) before any Phase 8 number was computed. Aggregates: [phase8/](phase8/).
+
+### Rule and run
+
+- **Score:** the CORN expected grade, sum over k of P(grade > k), rounded to 4 decimals as in the saved predictions. An image is referred if score >= t.
+- **Threshold:** the highest t that gives at least 95% referable sensitivity on APTOS **val**. With 223 referable val images, t is the score of the ceil(0.95 × 223) = 212th highest, so **t = 1.2838**. On every set it refers more images than the count rule.
+- **Val:** the 550 val images, scored with `corn_bgoff_s44` (sha256 `7c5916ec…a551`) on CPU at commit `9ef2673`. The val check passed: QWK 0.9173 vs 0.9150 in the checkpoint, the same value as in the Phase 7 reads.
+- **Test and IDRiD:** t was applied once to the saved v2 predictions of the 2026-12-18 run (sha256 `47b68b17…` and `9feda17b…`, checked by the script). There was no new inference, and nothing was tuned on either set.
+- **Confidence intervals:** 95% percentile bootstrap, 2,000 resamples of images, seed 0. Both rules are scored on the same resamples. The Phase 7 tables used seed 42, so the count-rule CIs here differ from them slightly; the point numbers are the same.
+
+### Results
+
+| Set | Rule | Sensitivity | Specificity | Referral rate | TP / FN / FP / TN |
+|---|---|---:|---:|---:|---:|
+| APTOS val (n = 550) | **score >= 1.2838** | 95.1% (91.8-97.7%) | 93.9% (91.2-96.4%) | 42.2% (38.0-46.4%) | 212 / 11 / 20 / 307 |
+| | count rule (grade >= 2) | 90.1% (86.0-93.9%) | 95.1% (92.7-97.3%) | 39.5% (35.3-43.5%) | 201 / 22 / 16 / 311 |
+| APTOS test (n = 550) | **score >= 1.2838** | **95.5%** (92.7-98.0%) | 91.7% (88.7-94.6%) | 43.6% (39.6-48.0%) | 213 / 10 / 27 / 300 |
+| | count rule (grade >= 2) | 90.1% (86.0-93.7%) | 93.6% (90.7-96.1%) | 40.4% (36.4-44.7%) | 201 / 22 / 21 / 306 |
+| IDRiD (n = 516) | **score >= 1.2838** | **81.7%** (77.3-85.6%) | 92.7% (89.1-96.2%) | 53.9% (49.6-57.9%) | 264 / 59 / 14 / 179 |
+| | count rule (grade >= 2) | 74.3% (69.6-78.9%) | 96.9% (94.3-99.0%) | 47.7% (43.2-51.7%) | 240 / 83 / 6 / 187 |
+
+**Val caveat:** val also chose v2's recipe, seed and best epoch, and now t. The val rows are therefore optimistic, and val sensitivity is >= 95% by construction. Test and IDRiD are the honest numbers.
+
+### What it shows
+
+- **APTOS test: the 95% target holds.** Sensitivity is 95.5%. Misses fall from 22 to 10 referable images, at the cost of 6 more false referrals (27 vs 21). Specificity drops from 93.6% to 91.7%, and the referral rate rises by 3.3 points.
+- **IDRiD: the target does not carry over.** Sensitivity rises from 74.3% to 81.7% (59 misses instead of 83), well short of 95%. Specificity falls from 96.9% to 92.7% (14 false referrals instead of 6). An operating point chosen on APTOS does not fix the under-grading on a new clinic and camera. Getting 95% there would need a cutoff chosen on IDRiD data, which this project rules out.
+- **No significance claim.** For every metric on every set, the two rules' separate CIs overlap. No paired comparison was pre-registered for Phase 8, so none is reported.
+- **The demo and the HF model card are unchanged.** They still use the count rule.
+
 ## Limitations
 
 - **No patient ids.** APTOS has one row per image and no patient id, so the two eyes of one patient (and repeat photos) can sit in different splits. The model may have seen the fellow eye of a test image during training, so test scores are likely somewhat optimistic.
@@ -245,7 +279,7 @@ Bold: the 95% CI excludes 0.
 - **Weak on the top grade.** Only 34% of proliferative images are graded 4. For a referral decision this matters less (all but 2 are still flagged referable), but the grade itself is unreliable at the top of the scale.
 - **Trained on a single dataset.** All training images come from APTOS 2019: rural screening clinics in India, several cameras, one grade per image from one clinician. The one external check so far (IDRiD, one clinic and camera in India) shows a clear drop: QWK 0.733 and referable sensitivity 65.9%, with systematic under-grading (see above). Other populations, cameras and grading protocols (e.g. Messidor-2, EyePACS) are untested.
 - **Label and image noise.** The data page warns of noisy labels and of blurred, under- or over-exposed images. No image-quality filter is applied, and there is no second grader to measure label agreement against.
-- **Referable DR is a by-product.** Sensitivity and specificity come from the 5-class thresholds, which were tuned for QWK. A screening tool would pick its operating point for a target sensitivity instead.
+- **Referable DR is a by-product.** Sensitivity and specificity in the main tables come from the 5-class decoding. Phase 8 adds an operating point chosen on val for 95% sensitivity. It holds on APTOS test (95.5%) but not on IDRiD (81.7%).
 - **Grad-CAM is coarse and correlational.** A diffuse 16x16 map shows where the score is sensitive, not why. It does not prove the model uses lesions rather than camera or exposure artefacts.
 - **Not a medical device.** No prospective or clinical validation and no regulatory review. Not for clinical use.
 

@@ -1,0 +1,72 @@
+{
+  "phase": 8,
+  "split": "val",
+  "n": 550,
+  "n_referable": 223,
+  "rule": "refer if CORN expected grade (4 decimals) >= t; t = highest value with >= 95% referable sensitivity on val",
+  "threshold": 1.2838,
+  "val_check": {
+    "qwk_count_rule": 0.9173084701114059,
+    "expected_qwk": 0.9149791312413047
+  },
+  "bootstrap": {
+    "n_boot": 2000,
+    "seed": 0,
+    "level": 0.95
+  },
+  "rules": {
+    "threshold": {
+      "sensitivity": 0.9506726457399103,
+      "specificity": 0.9388379204892966,
+      "referral_rate": 0.4218181818181818,
+      "tp": 212,
+      "fn": 11,
+      "fp": 20,
+      "tn": 307,
+      "ci95": {
+        "sensitivity": [
+          0.9178082191780822,
+          0.9769585253456221
+        ],
+        "specificity": [
+          0.9121122994652406,
+          0.9644970414201184
+        ],
+        "referral_rate": [
+          0.38,
+          0.4636363636363636
+        ]
+      }
+    },
+    "count_rule": {
+      "sensitivity": 0.9013452914798207,
+      "specificity": 0.9510703363914373,
+      "referral_rate": 0.39454545454545453,
+      "tp": 201,
+      "fn": 22,
+      "fp": 16,
+      "tn": 311,
+      "ci95": {
+        "sensitivity": [
+          0.8597983395336176,
+          0.9392523364485982
+        ],
+        "specificity": [
+          0.9267515923566879,
+          0.972893601432758
+        ],
+        "referral_rate": [
+          0.3527272727272727,
+          0.43454545454545457
+        ]
+      }
+    }
+  },
+  "checkpoint": {
+    "path": "checkpoints/phase7/corn_bgoff_s44/best.pt",
+    "sha256": "7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551"
+  },
+  "device": "cpu",
+  "git_commit": "9ef26734931e30fd66c7110b6758bae8231e0102",
+  "seconds": 121.4
+}
