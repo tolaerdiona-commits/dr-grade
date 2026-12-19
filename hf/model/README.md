@@ -69,7 +69,7 @@ Load v1 with `snapshot_download("erdionatola/dr-grade-efficientnet-b0", revision
 
 ## Results
 
-**Test split:** 550 images, 15% of the APTOS 2019 `train.csv`, stratified by grade, seed 42. v1 was evaluated on it once in Phase 4. v2 was evaluated on it once in Phase 7, the project's second and last read of the split. For each model, the decoding was fixed before its read.
+**Test split:** 550 images, 15% of the APTOS 2019 `train.csv`, stratified by grade, seed 42. v1 was evaluated on it once in Phase 4. v2 was evaluated on it twice in Phase 7, on 2026-12-11 and 2026-12-18, with the same checkpoint and fixed decoding and identical results. The reported metrics are from the second run. The split was scored three times in total. For each model, the decoding was fixed before its read.
 
 **External set:** IDRiD disease grading, all 516 images. They come from one eye clinic in Nanded, India, taken on one camera (Kowa VX-10α, 50° field), and are graded on the same 0-4 scale. Nothing was trained or tuned on it.
 

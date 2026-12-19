@@ -121,6 +121,7 @@
 - Follow-up (2026-12-11): HF model card (`hf/model/README.md`) updated with the IDRiD results, an IDRiD model-index entry and a revised limitation. Only README.md was uploaded (HF commit 3ba0037): weights, ONNX and config.json unchanged. The pinned revision 1d9c396 used by `dr_grade.external` still resolves to the same weights.
 
 ## Phase 7: v2 model (2x2 on APTOS val) - build done 2026-12-11, grid and reads done 2026-12-18
+- **Correction (2026-12-19):** APTOS test was scored 3 times, not 2: v1 on 2026-12-09, v2 on 2026-12-11 at d91aadb (found later from downloaded outputs) and v2 on 2026-12-18 at 9f7a2c1 (the committed run). IDRiD was scored twice, both times with v2. Both v2 runs used the same checkpoint (sha256 `7c5916ec…a551`) and fixed decoding and gave identical results, and no model or decoding choice was made between them. Details under read attempt 1 below.
 - Plan first: Phase 7 and its selection rule were written into docs/plan.md and committed (ec71792) before any code or run.
 - Built: `dr_grade.heads` (regression head and CORN head: loss, cumulative probabilities, count-rule decoding, expected-grade score), `loss: corn` in the config, `train.py` on the head interface (val QWK with the head's fixed decoding, val grade-4 recall per epoch in `log.csv`, per-class val recall + time + GPU in `summary.json`; thresholds tuned only for regression heads), `dr_grade.grid` (grid file, resumable 12-run loop, `grid_summary.csv` / `recipes.csv` / `selection.json`, `select_recipe` = the plan's rule), `configs/phase7_grid.yaml`, `scripts/train_grid.py`, `notebooks/train_grid_kaggle.ipynb`. `parse_overrides` moved to `dr_grade.config` (used by both training scripts). 86 tests pass locally (synthetic images only), incl. 8 CORN tests and 9 grid tests.
 - Done when (build): plan merged, CORN tests pass, CI green. Grid runs, selection and the two reads come next.
@@ -178,12 +179,18 @@
   - Both metrics files now record the sha256 of the weights they scored (`checkpoint.sha256` for the APTOS test read, `model.sha256` for IDRiD), so the two reads can be tied to the same file.
   - One-time reads prepared in `notebooks/evaluate_v2_kaggle.ipynb` (APTOS test, then IDRiD). It checks the best.pt sha256 and the run id against the grid's `selection.json`. It refuses to run if `docs/metrics_test_v2.json` is already in the repo. It must be run with Save & Run All (Commit) only, because each full run re-reads the test split. The demo stays on v1.
 - Next: run the read notebook once. Commit its two `metrics.json` files as `docs/metrics_test_v2.json` and `docs/metrics_idrid_v2.json`. Report v1 vs v2 in docs/results.md.
-- Read attempt 1 (2026-12-11, Kaggle `notebook74a813c979`, code d91aadb): **stopped at guard 2, before either read**. Neither the APTOS test split nor IDRiD was read, so the one-time test read is still unspent.
+- Read attempt 1 (2026-12-11, Kaggle `notebook74a813c979`, code d91aadb): logged at the time as **stopped at guard 2, before either read**. That entry was incomplete.
+  - **Correction (2026-12-19):** a v2 run at code d91aadb completed both reads on 2026-12-11, on CPU: APTOS test in 512 s and IDRiD in 243 s. The evidence is its outputs, downloaded from Kaggle on 2026-12-11 at 23:36 CET and found on 2026-12-19. The one-time v2 test read was spent then, not on 2026-12-18.
+  - That run loaded the grid notebook's `corn_bgoff_s44/best.pt`, sha256 `7c5916ec…a551`, the same file as on 2026-12-18.
+  - Kaggle no longer holds those outputs: `notebook74a813c979` has one version, status ERROR, no output files. So the exact session is not known.
+  - Its APTOS test `predictions.csv` and `gallery.csv` are byte-identical to the 2026-12-18 ones. Its two `metrics.json` files differ only in `git_commit`, `seconds`, the weights path and one IDRiD mean score (7th decimal). Its IDRiD `predictions.csv` was not kept.
+  - Between d91aadb and 9f7a2c1, only the read notebook and this log changed (`src/` and `configs/` unchanged). No model, decoding or reporting choice was made between the two runs.
+  - The notes below describe the guard-2 failure as logged at the time:
   - The grid notebook's output was attached (`kernel_sources: erdiona/notebook33f05910f5`), but `Path("/kaggle/input").rglob("corn_bgoff_s44/best.pt")` found nothing.
   - Likely cause: pathlib's `rglob` does not enter symlinked folders (checked locally on a mock layout), and Kaggle seems to mount attached notebook outputs through a link. This was not verified on Kaggle.
   - Fix: the guard cell searches with `os.walk(followlinks=True)`. If the checkpoint is still missing, it prints the input tree and accepts a hand-set `CHECKPOINT`; the sha256 check still applies.
   - The guards now raise `RuntimeError` instead of `SystemExit`, which a papermill-run notebook might not treat as a failure.
-- Read attempt 2 (2026-12-18, Kaggle `notebook5f4c0cd852` version 1, pushed once through the Kaggle API, code 9f7a2c1 = merge of PR #16): **both reads done**. This was the project's second and last APTOS test read.
+- Read attempt 2 (2026-12-18, Kaggle `notebook5f4c0cd852` version 1, pushed once through the Kaggle API, code 9f7a2c1 = merge of PR #16): **both reads done**. This was the project's third and last APTOS test read and the second of v2 (see the correction under read attempt 1). Its metrics are the committed ones.
   - Guards passed. Guard 1 found no `docs/metrics_test_v2.json`. Guard 2 found exactly one `corn_bgoff_s44/best.pt` with the expected sha256 `7c5916ec…a551`, and `selection.json` agreed.
   - The val check passed: 0.9173 vs 0.9150.
   - GPU was requested but the session ran on CPU (torch `+cpu` build): 418 s for APTOS test, 205 s for IDRiD.
@@ -229,6 +236,7 @@
 - `docs/assets/demo.jpg` replaced (2026-12-18) by a v2 screenshot of the live demo grading the Wikimedia *Diabetic retinopathy* example (2 · Moderate, expected grade 1.80): 541x921 JPEG, 100 KB, no EXIF/ICC/text metadata.
 
 ## Ideas
+- Close the guard-1 gap in `notebooks/evaluate_v2_kaggle.ipynb`: it only checks for committed v2 test metrics, so it did not stop the 2026-12-18 re-run after the uncommitted 2026-12-11 run. A read guard should also look for downloaded or Kaggle outputs of an earlier read (e.g. existing output versions of the read notebooks), not just committed metrics.
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - An image-quality / "is this a fundus photo" check before grading: the model always returns a grade, even for a cat photo.
 - Dependabot for the pinned onnxruntime-web version (SRI hash must be updated with it).

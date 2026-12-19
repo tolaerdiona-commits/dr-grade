@@ -15,7 +15,7 @@ APTOS numbers come from [metrics_test.json](metrics_test.json), IDRiD numbers fr
 - **Model:** EfficientNet-B0 (timm, ImageNet-pretrained), 1-output regression head, 512 px, trained on the train split (2,562 images). Details: [progress.md](progress.md), Phase 3.
 - **Checkpoint:** best epoch by val QWK (epoch 12, val QWK 0.878 at default thresholds).
 - **Rounding thresholds:** 0.772 / 1.482 / 2.302 / 3.352, tuned on val in Phase 3 and used unchanged here. No re-tuning on test.
-- **Test split:** 550 images (271 / 56 / 150 / 29 / 44 for grades 0-4), held out since Phase 2 and read **once**, by `scripts/evaluate.py` in [notebooks/evaluate_kaggle.ipynb](../notebooks/evaluate_kaggle.ipynb).
+- **Test split:** 550 images (271 / 56 / 150 / 29 / 44 for grades 0-4), held out since Phase 2 and read **once** for v1 (the v2 reads are under Phase 7), by `scripts/evaluate.py` in [notebooks/evaluate_kaggle.ipynb](../notebooks/evaluate_kaggle.ipynb).
 - **Pipeline check (passed):** before the test split was read, the val split was re-scored. Val QWK was 0.8764 vs 0.8780 in the checkpoint (difference 0.0016, tolerance 0.01). With tuned thresholds it was 0.8894 vs 0.8901. The small gap is expected: training scored val with fp16 autocast on GPU, and evaluation ran in fp32 on CPU.
 - **Confidence intervals:** 95% percentile bootstrap, 2,000 resamples of test images, seed 42.
 - **Run:** Kaggle notebook, commit `dabe061` (merge of PR #5), 2026-12-09, CPU, 546 s.
@@ -148,9 +148,11 @@ The 2x2 from [plan.md](plan.md) (Phase 7) tested two candidate fixes for v1's we
 - **CORN beats MSE** on val by 0.035 QWK, about 5 seed SDs, and roughly doubles grade-4 recall. **Ben Graham** hurts MSE and makes no real difference for CORN.
 - **The selection rule picked CORN with Ben Graham off.** The rule was fixed before any run: highest mean val QWK; recipes within 0.01 count as tied and grade-4 recall decides. Both CORN recipes tied on QWK, and grade-4 recall chose Ben Graham off. The checkpoint that gets the reads is its median-QWK seed, `corn_bgoff_s44` (epoch 8, val QWK 0.915).
 - **Reproducibility check:** the MSE / Ben Graham off / seed 42 run reproduced v1's val numbers exactly (epoch 12, val QWK 0.878).
-- **Then:** `corn_bgoff_s44` was read once on the APTOS test split and once on IDRiD, with nothing tuned. See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
+- **Then:** `corn_bgoff_s44` was scored on the APTOS test split and on IDRiD, with nothing tuned. It was scored twice on each, with identical results; see the correction below. See [Phase 7: v2 vs v1](#phase-7-v2-vs-v1-aptos-test-and-idrid).
 
 ## Phase 7: v2 vs v1 (APTOS test and IDRiD)
+
+**Correction (2026-12-19):** APTOS test was scored 3 times, not 2: v1 on 2026-12-09, v2 on 2026-12-11 at `d91aadb` (found later from downloaded outputs) and v2 on 2026-12-18 at `9f7a2c1` (the committed run below). IDRiD was scored twice, both times with v2. Both v2 runs used the same checkpoint (sha256 `7c5916ec…a551`) and fixed decoding and gave identical results, and no model or decoding choice was made between them. Details: [progress.md](progress.md), Phase 7, read attempt 1.
 
 Since 2026-12-18 the demo and the published HF weights are v2. v1 stays available under the model repo's `v1` tag. v2 numbers come from [metrics_test_v2.json](metrics_test_v2.json) and [metrics_idrid_v2.json](metrics_idrid_v2.json) (aggregates only).
 
@@ -163,7 +165,7 @@ Since 2026-12-18 the demo and the published HF weights are v2. v1 stays availabl
 
 ### Run
 
-- **Where:** one Kaggle notebook run ([notebooks/evaluate_v2_kaggle.ipynb](../notebooks/evaluate_v2_kaggle.ipynb)) from commit `9f7a2c1` (merge of PR #16), 2026-12-18, **on CPU** (418 s for APTOS test, 205 s for IDRiD). This was the project's second and last APTOS test read; the first was v1 in Phase 4.
+- **Where:** one Kaggle notebook run ([notebooks/evaluate_v2_kaggle.ipynb](../notebooks/evaluate_v2_kaggle.ipynb)) from commit `9f7a2c1` (merge of PR #16), 2026-12-18, **on CPU** (418 s for APTOS test, 205 s for IDRiD). This was the project's third and last APTOS test read: v1 in Phase 4, v2 on 2026-12-11 at `d91aadb` (see the correction above), then this run, whose metrics are the committed ones.
 - **Guards (passed):**
   - Guard 1: no v2 test metrics in the repo yet.
   - Guard 2: exactly one `corn_bgoff_s44/best.pt` was attached, with sha256 `7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551`. That is the hash recorded from the grid output, and both metrics files record it.
