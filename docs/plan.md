@@ -41,12 +41,24 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 - Then: **one** APTOS test read of the v2 checkpoint (logged as the second test read; the first was Phase 4) and **one** IDRiD read (all 516 images), each with the decoding above, reported next to v1 (v1's pre-registered numbers and its default-threshold numbers). Nothing is tuned on test or IDRiD. Before these reads, `dr_grade.evaluate` and `dr_grade.external` get CORN support in a separate PR (CI green), including the Phase 4 val check.
 - The demo and the HF model repo stay on v1 until the user decides. Decided 2026-12-18: both switched to v2, and v1 is kept under the model repo tag `v1`.
 - Done when (build): this plan section with the selection rule is merged, CORN unit tests pass, the Kaggle notebook runs all 12 runs and writes one summary CSV, CI is green. Done when (results): the grid summary, the selection and the two reads are logged in docs/progress.md and docs/results.md.
+### Phase 8: referable-DR operating point for v2, started 2026-12-19
+- Why: v2's referable decision is a by-product of the 5-class count rule (refer if the predicted grade is >= 2). A screening tool would choose its operating point for a target sensitivity instead (Ideas list; docs/results.md, Limitations).
+- Model: v2, `corn_bgoff_s44`, best.pt sha256 `7c5916ec10e25ca03b9c43ffc0c16fdcdd7ffe359fe766537da90320dfe3a551`. No retraining.
+- **Rule (fixed before any Phase 8 number is computed):**
+  1. Referable score s = the CORN expected grade, the sum over k of P(grade > k), in [0, 4]. It is the `score` column of the saved predictions, which is rounded to 4 decimals. Val scores are rounded the same way.
+  2. An image is referred if s >= t.
+  3. t is the highest value that gives at least 95% referable (grade >= 2) sensitivity on APTOS val. With the n referable val images sorted by s from high to low, t is the s of the ceil(0.95 n)-th one.
+  4. t is chosen once, on val only. Before t is picked, the val re-score must reproduce the checkpoint's val QWK (0.9150, count rule) within 0.01, as in Phase 7.
+  5. t is then applied once to the saved v2 predictions of the 2026-12-18 run: `eval_v2/aptos_test/predictions.csv` (550 images, sha256 `47b68b17…1a53`) and `eval_v2/idrid/predictions.csv` (516 images, sha256 `9feda17b…b39b1f`). There is no new inference on test or IDRiD, and nothing is tuned on them.
+- Report for val, APTOS test and IDRiD: sensitivity, specificity and referral rate (the share of images referred), with 95% percentile-bootstrap CIs (2,000 resamples of images, seed 0). Each is reported next to the default count-rule decision (predicted grade >= 2) on the same images.
+- Caveat: val also chose v2's recipe, seed and best epoch. The val numbers are therefore optimistic, and val sensitivity is >= 95% by construction.
+- Done when: this rule is committed; t and the val numbers are logged; after the user's OK, the test and IDRiD numbers are in docs/results.md and docs/progress.md, and CI is green. The demo and the HF model card do not change.
 ## Constraints
 - Dev branch + PR to main, CI green before merge
 - Tests use small synthetic images only, no real data in CI
 - Never commit images, checkpoints or credentials
 - No AI co-author lines in commits
-- Test split touched only in Phase 4 and once more in Phase 7, for the one pre-selected v2 checkpoint (Phase 6 reuses the Phase 4 numbers)
+- Test split touched only in Phase 4 and once more in Phase 7, for the one pre-selected v2 checkpoint (Phase 6 reuses the Phase 4 numbers; Phase 8 reuses the saved Phase 7 v2 predictions, with no new inference)
 - External data (Phases 6 and 7) is for evaluation only: nothing is trained or tuned on it
 - Log progress in docs/progress.md; out-of-scope ideas go under "Ideas" there
 ## Out of scope
