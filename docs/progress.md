@@ -235,6 +235,21 @@
 - No APTOS photos or labels were uploaded: the model repo holds weights, config (aggregate test headline) and the card; the Space holds code and the Wikimedia photos.
 - `docs/assets/demo.jpg` replaced (2026-12-18) by a v2 screenshot of the live demo grading the Wikimedia *Diabetic retinopathy* example (2 · Moderate, expected grade 1.80): 541x921 JPEG, 100 KB, no EXIF/ICC/text metadata.
 
+## Phase 8: referable-DR operating point for v2 - done 2026-12-19
+- Plan first: the rule was committed to docs/plan.md (e63983e, 2026-12-19 20:37) before any Phase 8 number was computed.
+- Built: `dr_grade.operating_point` (`pick_threshold`, `referral_metrics`, `bootstrap_referral`, `compare_rules`) and `scripts/operating_point.py`. The script has a `val` step that scores val and picks t, and an `apply` step that applies t once to saved predictions. Neither step overwrites its output, `val` checks the checkpoint's sha256, and `apply` checks the sha256 of both prediction files against the plan. `tests/test_operating_point.py` has 7 synthetic tests, including the ceil(0.95 n) floating-point edge case and ties.
+- Data check first: the saved v2 predictions hold only the expected grade and the hard grade, not the CORN cumulative probabilities, and the 2026-12-18 scratch copy in /tmp was lost on reboot. So the score is the expected grade, which the predictions do contain. The predictions were re-downloaded from the Kaggle output of `notebook5f4c0cd852` to `~/dr-grade-kaggle/v2run/`.
+- Val (code 9ef2673, CPU, 121 s): the 550 val images were extracted from the competition zip (no test images). The val check passed: QWK 0.9173 vs 0.9150. **t = 1.2838**, the score of the 212th highest of 223 referable val images. Val: sensitivity 95.1%, specificity 93.9%, referral rate 42.2%; count rule 90.1% / 95.1% / 39.5%.
+- Apply (once, user-approved, code 9ef2673, no inference):
+  - APTOS test: sensitivity **95.5%** (92.7-98.0%), specificity 91.7% (88.7-94.6%), referral rate 43.6%. Count rule: 90.1% / 93.6% / 40.4%. Misses 10 vs 22, false referrals 27 vs 21.
+  - IDRiD: sensitivity **81.7%** (77.3-85.6%), specificity 92.7% (89.1-96.2%), referral rate 53.9%. Count rule: 74.3% / 96.9% / 47.7%. Misses 59 vs 83, false referrals 14 vs 6.
+  - The count-rule counts reproduce the committed Phase 7 numbers exactly.
+- Committed: `docs/phase8/operating_point_val.json` and `docs/phase8/operating_point_applied.json` (aggregates only). `val_scores.csv` and the APTOS images stay out of the repo.
+- Decisions:
+  - The expected grade, not P(grade > 1): it is what the saved predictions hold, and re-running inference on test or IDRiD was ruled out.
+  - The bootstrap seed is 0, as the plan says, rather than the Phase 4/7 seed 42. So the count-rule CIs differ slightly from the Phase 7 tables.
+  - The demo and the HF model card are unchanged.
+
 ## Ideas
 - Close the guard-1 gap in `notebooks/evaluate_v2_kaggle.ipynb`: it only checks for committed v2 test metrics, so it did not stop the 2026-12-18 re-run after the uncommitted 2026-12-11 run. A read guard should also look for downloaded or Kaggle outputs of an earlier read (e.g. existing output versions of the read notebooks), not just committed metrics.
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
@@ -246,7 +261,7 @@
 - Test-time augmentation (flips) for the final predictions.
 - Gradient clipping or a lower peak LR (e.g. 3e-4) to avoid the one-epoch val collapse seen at epoch 6.
 - An EMA of the weights to smooth the epoch-to-epoch swings in val QWK.
-- Referable-DR ROC AUC from the continuous score, and an operating point chosen for a target sensitivity (e.g. 90%) on val.
+- Referable-DR ROC AUC from the continuous score. (The operating point for a target sensitivity was done in Phase 8.)
 - Fix grade-4 under-calling: ordinal loss (e.g. CORN/CORAL) or a linear stretch of the scores fitted on val.
 - Sharper Grad-CAM: a higher-resolution layer (e.g. the stride-16 block) or Grad-CAM++; the `bn2` maps were diffuse.
 - Patient-level grouping if a dataset with patient ids is ever used (avoids left/right-eye leakage).
