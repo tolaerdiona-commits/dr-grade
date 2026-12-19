@@ -30,7 +30,7 @@ The model runs in your browser (onnxruntime-web), so photos are never uploaded. 
   - **v1:** a regression head with thresholds tuned on val.
 - **Grad-CAM heatmaps** in Python and in the browser. The browser version needs no backward pass. With global average pooling and a linear head, the Grad-CAM channel weights are the head weights times the score's derivative with respect to the head outputs. For the CORN expected grade that derivative has a closed form, so the heatmap is built into the ONNX graph.
 - **Honest evaluation:**
-  - The test split is locked in code. It was read once per model: v1, then the single pre-selected v2 checkpoint.
+  - The test split is locked in code. It was scored three times: once for v1 and twice for the single pre-selected v2 checkpoint, with identical results (see the correction in docs/results.md).
   - A val re-check must pass before test is touched.
   - Every metric has a 95% bootstrap CI, and v2 − v1 differences have paired CIs.
   - An external test on IDRiD (another clinic and camera, nothing re-tuned) measures how much of that holds up.
@@ -44,7 +44,7 @@ flowchart LR
     A[APTOS 2019<br/>3,662 photos] --> B[Preprocess<br/>crop, pad, 512 px]
     B --> C[Train on Kaggle GPU<br/>v1 regression, v2 CORN<br/>2x2 grid on val]
     C --> D[best.pt<br/>picked by a fixed rule]
-    D --> E[Evaluate once on test<br/>QWK, sens/spec, bootstrap CIs]
+    D --> E[Evaluate on test, no tuning<br/>QWK, sens/spec, bootstrap CIs]
     D --> F[Export<br/>safetensors + ONNX with CAM]
     F --> G[HF Hub<br/>model repo]
     G --> H[Static HF Space<br/>onnxruntime-web + JS preprocessing]
@@ -53,7 +53,7 @@ flowchart LR
 
 ## Results
 
-Both models were read once on the held-out APTOS test split (550 images) and once on IDRiD. IDRiD has 516 photos from another Indian eye clinic and camera (Porwal et al., IEEE Dataport 2018, [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98), CC BY 4.0). Nothing was re-tuned on either set. 95% bootstrap CIs:
+Both models were scored on the held-out APTOS test split (550 images) and on IDRiD. v2 was scored twice on each, with identical results (see the correction in docs/results.md). IDRiD has 516 photos from another Indian eye clinic and camera (Porwal et al., IEEE Dataport 2018, [doi:10.21227/H25W98](https://doi.org/10.21227/H25W98), CC BY 4.0). Nothing was re-tuned on either set. 95% bootstrap CIs:
 
 | Metric | APTOS test v1 | APTOS test v2 | IDRiD v1 | IDRiD v2 |
 |---|---:|---:|---:|---:|

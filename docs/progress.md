@@ -236,6 +236,7 @@
 - `docs/assets/demo.jpg` replaced (2026-12-18) by a v2 screenshot of the live demo grading the Wikimedia *Diabetic retinopathy* example (2 · Moderate, expected grade 1.80): 541x921 JPEG, 100 KB, no EXIF/ICC/text metadata.
 
 ## Ideas
+- Close the guard-1 gap in `notebooks/evaluate_v2_kaggle.ipynb`: it only checks for committed v2 test metrics, so it did not stop the 2026-12-18 re-run after the uncommitted 2026-12-11 run. A read guard should also look for downloaded or Kaggle outputs of an earlier read (e.g. existing output versions of the read notebooks), not just committed metrics.
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
 - An image-quality / "is this a fundus photo" check before grading: the model always returns a grade, even for a cat photo.
 - Dependabot for the pinned onnxruntime-web version (SRI hash must be updated with it).
