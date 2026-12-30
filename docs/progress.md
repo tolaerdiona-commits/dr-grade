@@ -267,6 +267,12 @@
 - Cost: specificity falls from 92.7% to about 69-71%. Relabelling moves the threshold; it does not make the model better at a new clinic.
 - Limits: the 95% holds on average, not for every clinic (one draw in 20 is near 90% or lower). What counts is the number of referable photos (at least 19 for 95%). 62.6% of IDRiD is referable, so a real screening clinic would have to label many more photos to find 19.
 
+### Gate B - built 2026-12-30, not run yet
+- `scripts/phase9_gate_b.py` and `notebooks/phase9_gate_b_kaggle.ipynb`: v2 recipe on APTOS + Morocco + Paraguay, IDRiD held out, next to the three APTOS-only runs of Phase 7.
+- APTOS test rows are never in the pool. Morocco is split by patient. Paraguay has no patient ids, so its val photos may share patients with train.
+- Morocco and Paraguay come from Hugging Face mirrors. The script checks the photos per grade against the published counts and logs the exact version used in `data.json`; Gate C must use the same versions.
+- Tested on synthetic photos only. The real downloads and the GPU run have not been tried.
+
 ## Ideas
 - Close the guard-1 gap in `notebooks/evaluate_v2_kaggle.ipynb`: it only checks for committed v2 test metrics, so it did not stop the 2026-12-18 re-run after the uncommitted 2026-12-11 run. A read guard should also look for downloaded or Kaggle outputs of an earlier read (e.g. existing output versions of the read notebooks), not just committed metrics.
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
