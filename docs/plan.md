@@ -53,13 +53,49 @@ Predict the DR grade (0-4) of a retina photo, show where the model looked (Grad-
 - Report for val, APTOS test and IDRiD: sensitivity, specificity and referral rate (the share of images referred), with 95% percentile-bootstrap CIs (2,000 resamples of images, seed 0). Each is reported next to the default count-rule decision (predicted grade >= 2) on the same images.
 - Caveat: val also chose v2's recipe, seed and best epoch. The val numbers are therefore optimistic, and val sensitivity is >= 95% by construction.
 - Done when: this rule is committed; t and the val numbers are logged; after the user's OK, the test and IDRiD numbers are in docs/results.md and docs/progress.md, and CI is green. The demo and the HF model card do not change.
+### Phase 9: does it know when not to trust itself? (scope change, proposed 2026-12-30)
+- Why: v2 catches 95.5% of referable eyes on APTOS test and 81.7% on IDRiD, with the same threshold (Phase 8). Telling a good clinic from a bad one is worth more than another point of QWK.
+- **Question:** when the model moves to a clinic it has never seen, (a) can it pick out the photos it will get wrong, and (b) if it can't, how many photos must the clinic label itself before the promised 95% sensitivity is true again?
+- Known work, so this is not a new discovery: uncertainty-based referral failing on APTOS (arXiv 2311.16766), leave-one-dataset-out grading (GDRNet, arXiv 2307.04378), and refitting cut-points on 200 local images (CalibCause, arXiv 2610.40699). What this phase adds is small: an equal-workload test of "unsure" for referral, and the cost in local labels, on open data from Morocco, Paraguay and China.
+- **Clinics** (each source counts as one "clinic", even where it pools several sites):
+
+  | Data | Country | Photos | Licence | Role |
+  |---|---|---:|---|---|
+  | APTOS 2019 | India | 3,662 | competition rules, non-commercial | training |
+  | IDRiD | India | 516 | CC BY 4.0 | development (already read), then training |
+  | FDR26 (Zenodo 23101200) | Morocco | 2,999, about 2,777 after dropping repeats | CC BY 4.0 (record also lists MIT) | fresh, held out in turn |
+  | Paraguay (Zenodo 4891308) | Paraguay | 1,437 | CC BY 4.0 | fresh, held out in turn |
+  | DeepDRiD regular fundus | China | 2,000 (500 patients) | CC BY-SA 4.0 | fresh, evaluation only |
+
+  Left out: DDR (CC BY-NC-SA), Messidor-2 (request form, no redistribution, no official DR grades), BRSET (credentialed access).
+- **What still counts as unseen:** Morocco, Paraguay and DeepDRiD. APTOS test and IDRiD have been read several times, so they are for development only and carry no headline claim.
+- **Label rules:** the task is referable DR (grade >= 2), the boundary the scales share. FDR26 uses ALFEDIAM, whose stage 1 is microaneurysms only, as in ICDR. Paraguay's seven stages map to 0, 1, 2, 3, 3, 4, 4. FDR26 has 160 repeated photos, 62 of them with two different grades: drop all 62 pairs and one copy of the others, and split by patient. Report how often the copies disagree on referable DR, as an estimate of label noise.
+- **"Unsure" must beat a plain lower threshold.** Unsure photos go to a doctor, and so do positive ones, so any unsure rule catches more disease just by sending more photos. Every comparison is therefore at the same number of photos sent (`dr_grade.referral.compare_extra_referrals`).
+- Phase 9 has three gates. Each can end it.
+  1. **Gate A, no GPU:** `scripts/local_calibration.py` on the saved v2 IDRiD predictions. Exploratory. Go on if 200 or fewer labelled photos bring mean sensitivity to at least 94% while the model still clears at least 20% of photos. Otherwise the scores are too weak for a useful safety promise.
+  2. **Gate B, development fold:** train the v2 recipe (CORN, Ben Graham off, seeds 42/43/44) on APTOS + Morocco + Paraguay, hold out IDRiD. Compare three unsure signals at 10% extra photos: disagreement between the seeds, distance from the training features, and closeness to the threshold. Keep the one with the highest sensitivity gain over the lower threshold. If none has a gain above 0, question (a) is answered "no" for this model; carry the best one forward anyway so the answer is confirmed on fresh clinics.
+  3. **Gate C, fresh clinics, read once:** commit the chosen signal, threshold rule and code first. Then hold out Morocco, Paraguay and DeepDRiD, one at a time (DeepDRiD is held out of everything). The baseline is the three existing APTOS-only CORN runs from Phase 7.
+- Report per clinic, never only pooled: referable sensitivity, specificity and share sent, with 95% bootstrap CIs (by patient where ids exist); the unsure gain at equal workload; sensitivity against the number of local labels (25, 50, 100, 200).
+- Success is a clear answer, not a high score. "It can't tell, but N local photos fix it" is a good result.
+- Known limits, to be stated with the results: Paraguay has only 6 mild photos and no patient ids, so it is an easy set; FDR26 is roughly balanced by grade, so shares sent are not real screening rates; country, camera and grading team change together, so the cause of a drop can't be separated.
+- Compute: 4 training sets x 3 seeds = 12 runs on free Kaggle GPUs, roughly 4.5-6 h in total (scaled by image count from the 548 s per run of the Phase 7 grid). Time one run before starting the rest.
+- Done when: gate results are in docs/progress.md, the per-clinic table and one chart are in docs/results.md, CI is green.
+### Phase 10: demo rebuilt around the question
+- Tasks: three outcomes instead of a bare grade ("no referral", "send to a doctor", "not sure, send to a doctor", the last with its reason); refuse photos that are not a retina or are too poor, checked against DeepDRiD's quality labels; a "new clinic" page with a slider for the number of locally labelled photos that shows how sensitivity and doctor workload change. Example photos only from CC BY sources, with attribution.
+- If Phase 9 finds no useful unsure signal, the demo shows that failure and the local-label slider, not a fake "not sure".
+- Weights trained with APTOS stay non-commercial. DeepDRiD is not trained on, which avoids the question of whether its share-alike licence reaches the weights.
+- Done when: the live demo shows all outcomes on example photos, and someone outside the project can say what it does after 30 seconds without help.
+### Phase 11: presentation
+- Tasks: README and a 5-minute talk that open with the question, one chart and the demo. Method and testing details move below.
+- Done when: the talk has been given once to someone who doesn't know the project.
 ## Constraints
 - Dev branch + PR to main, CI green before merge
 - Tests use small synthetic images only, no real data in CI
 - Never commit images, checkpoints or credentials
 - No AI co-author lines in commits
 - Test split touched only in Phase 4 and once more in Phase 7, for the one pre-selected v2 checkpoint (Phase 6 reuses the Phase 4 numbers; Phase 8 reuses the saved Phase 7 v2 predictions, with no new inference)
-- External data (Phases 6 and 7) is for evaluation only: nothing is trained or tuned on it
+- External data in Phases 6 to 8 is for evaluation only. Phase 9 trains on IDRiD, FDR26 and Paraguay as its table says; DeepDRiD stays evaluation only
+- Morocco, Paraguay and DeepDRiD are each read once as held-out clinics, after the rule is committed. Log every read, including failed or uncommitted runs
 - Log progress in docs/progress.md; out-of-scope ideas go under "Ideas" there
 ## Out of scope
-Extra training datasets (EyePACS, Messidor-2, IDRiD), ensembles (including averaging the Phase 7 seeds), clinical claims, a mobile app, hyperparameter sweeps beyond the Phase 7 2x2. IDRiD as an external test set moved into scope in Phase 6 (2026-12-11); training or tuning on it stays out.
+Extra training datasets beyond the Phase 9 table (EyePACS, Messidor-2, DDR), ensembles as a way to raise the score (Phase 9 uses seed disagreement only as an unsure signal), clinical claims, a mobile app, hyperparameter sweeps beyond the Phase 7 2x2. IDRiD as an external test set moved into scope in Phase 6 (2026-12-11), and training on it in Phase 9.
