@@ -250,6 +250,23 @@
   - The bootstrap seed is 0, as the plan says, rather than the Phase 4/7 seed 42. So the count-rule CIs differ slightly from the Phase 7 tables.
   - The demo and the HF model card are unchanged.
 
+## Phase 9: does it know when not to trust itself? - in progress
+### Gate A (no GPU) - passed 2026-12-30
+- Input: the saved v2 IDRiD predictions (sha256 `9feda17b…b39b1f`, checked by the script). No inference and no new read. Exploratory: IDRiD is a development set.
+- 1,000 random draws per row: label n photos, set the threshold for 95% referable sensitivity, score the other photos. The first row is the Phase 8 threshold (t = 1.2838) on all 516 photos.
+
+  | Local photos labelled | Sensitivity, mean | 5% of draws are below | Specificity | Photos sent to a doctor |
+  |---:|---:|---:|---:|---:|
+  | 0 | 81.7% | n/a | 92.7% | 53.9% |
+  | 25 | 99.4% | 95.7% | 6.4% | 97.2% |
+  | 50 | 96.8% | 90.5% | 58.0% | 76.3% |
+  | 100 | 95.3% | 90.1% | 68.6% | 71.4% |
+  | 200 | 95.2% | 90.7% | 71.3% | 70.3% |
+
+- Rule: 200 or fewer photos, mean sensitivity >= 94%, at least 20% of photos cleared. Met at 50 (23.7% cleared), 100 (28.6%) and 200 (29.7%).
+- Cost: specificity falls from 92.7% to about 69-71%. Relabelling moves the threshold; it does not make the model better at a new clinic.
+- Limits: the 95% holds on average, not for every clinic (one draw in 20 is near 90% or lower). What counts is the number of referable photos (at least 19 for 95%). 62.6% of IDRiD is referable, so a real screening clinic would have to label many more photos to find 19.
+
 ## Ideas
 - Close the guard-1 gap in `notebooks/evaluate_v2_kaggle.ipynb`: it only checks for committed v2 test metrics, so it did not stop the 2026-12-18 re-run after the uncommitted 2026-12-11 run. A read guard should also look for downloaded or Kaggle outputs of an earlier read (e.g. existing output versions of the read notebooks), not just committed metrics.
 - WebGPU execution provider in the demo (fall back to wasm) and an fp16 or int8 ONNX to halve the 16.5 MB download.
